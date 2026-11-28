@@ -1,0 +1,73 @@
+name: RFH | V33 isolated QRH port
+on:
+  push:
+    branches: [assembly/rfh-123-simplified]
+    paths:
+      - 'RFH123S/QRHPortAudit.lean'
+      - 'scripts/prepare-qrh-port-v33.py'
+      - '.github/workflows/rfh-123s-qrh-port-v33.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  port:
+    name: "QRH port | exact PNT dependency and parser repair"
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: AlexKontorovich/PrimeNumberTheoremAnd
+          ref: 127b50e33f6033e2147921167a117af96d9ba4ea
+          path: port
+      - uses: actions/checkout@v4
+        with:
+          repository: openai/math
+          ref: 4eaee87548250b2682affda7d05d947c05554bae
+          path: oai
+          sparse-checkout: lean/OAI
+      - uses: actions/checkout@v4
+        with:
+          repository: lsernau/grh-lean
+          ref: 72fead102f663d5c7a407964a13dc0cf9d977207
+          path: compact
+          sparse-checkout: grh-compact
+      - name: Install Lean
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Prepare temporary source port and verify pins
+        run: |
+          mkdir -p logs
+          python3 scripts/prepare-qrh-port-v33.py port oai compact | tee logs/prepare.log
+      - uses: actions/cache/restore@v4
+        with:
+          path: port/.lake/build
+          key: qrh-v33-435-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            qrh-v33-435-${{ runner.os }}-
+      - name: Mathlib cache
+        working-directory: port
+        run: lake exe cache get
+      - name: Build original producer and compact entireL
+        working-directory: port
+        run: |
+          set -o pipefail
+          lake build +OAI.NumberTheory.DirichletL.Detector.FinalAssemblyUnconditional +Lib.Analytic.Landau.PolarLandau 2>&1 | tee "$GITHUB_WORKSPACE/logs/qrh-build.log"
+      - name: Verify actual nonvanishing and standard axioms
+        working-directory: port
+        run: |
+          set -o pipefail
+          lake env lean "$GITHUB_WORKSPACE/RFH123S/QRHPortAudit.lean" 2>&1 | tee "$GITHUB_WORKSPACE/logs/qrh-audit.log"
+          python3 -c 'import re; s=open("../logs/qrh-audit.log").read(); a=re.findall(r"depends on axioms: \[([^\]]*)\]",s); assert len(a)==3,a; assert all(set(x.strip() for x in l.split(",") if x.strip())<={"propext","Classical.choice","Quot.sound"} for l in a),a; print("QRH PORT AUDIT PASS 3/3")'
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: port/.lake/build
+          key: qrh-v33-435-${{ runner.os }}-${{ github.sha }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qrh-port-v33
+          path: logs/
