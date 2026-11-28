@@ -26,7 +26,7 @@ theorem logDeriv_bound_of_qrh {q : ℕ} [NeZero q]
       norm_add_le (17/16:ℂ) ((z.im:ℂ)*I)
   have hd (w : ℂ) (hw : w ∈ ball a (3*(1/8:ℝ)/2)) :
       (7/8:ℝ) < w.re ∧ ‖w‖ ≤ 2+|z.im| := by
-    have hdist : ‖w-a‖ < 3/16 := by simpa [mem_ball,dist_eq_norm] using hw
+    have hdist : ‖w-a‖ < 3/16 := by norm_num [mem_ball,dist_eq_norm] at hw ⊢; exact hw
     have hreal := Complex.abs_re_le_norm (w-a)
     have hn := norm_add_le (w-a) a
     rw [sub_add_cancel] at hn
@@ -37,7 +37,7 @@ theorem logDeriv_bound_of_qrh {q : ℕ} [NeZero q]
   have hbound (w : ℂ) (hw : w ∈ ball a (3*(1/8:ℝ)/2)) :
       ‖entireL χ w‖ ≤ B := by
     have h := RFH123S.Growth.entireL_growth χ (s := w) (by linarith [(hd w hw).1])
-    exact h.trans (by unfold B; gcongr; exact (hd w hw).2)
+    exact h.trans (by unfold B; have hh := (hd w hw).2; gcongr <;> linarith)
   have hdz : dist z a ≤ (1/8:ℝ) := by
     have he : z-a = ((z.re-17/16:ℝ):ℂ) := by
       apply Complex.ext <;> simp [a,add_re,mul_re,sub_re,add_im,mul_im,sub_im]
