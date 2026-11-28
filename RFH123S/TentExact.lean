@@ -11,10 +11,8 @@ namespace RFH123S
 variable (d : ℕ) [Fact d.Prime] (q : ℕ) [NeZero q]
 
 lemma one_sub_chiK_mem_Icc (n : ℕ) : 1 - (chiK d n : ℝ) ∈ Set.Icc (0 : ℝ) 2 := by
-  obtain h_val | h_val | h_val :
-      legendreSym d n = 0 ∨ legendreSym d n = 1 ∨ legendreSym d n = -1 :=
-    quadraticChar_isQuadratic (ZMod d) ((n : ℤ) : ZMod d) <;>
-    norm_num [chiK_eq_legendreSym, h_val]
+  simp [chiK, quadraticCharFun]
+  split_ifs <;> norm_num
 
 lemma lambdaClass_nonneg (n : ℕ) : 0 ≤ lambdaClass d q n :=
   mul_nonneg (residueClass_nonneg 1 n) (one_sub_chiK_mem_Icc d n).1
@@ -50,7 +48,7 @@ def tentMass (x : ℝ) : ℝ :=
 
 theorem tentMass_eq (x : ℝ) (hx : 0 < x) :
     tentMass d q x = primeError d q x - 3*primeError d q (3*x/2) +
-      2*primeError d q (2*x) + log (32/27:ℝ)/q.totient := by
+      2*primeError d q (2*x) + Real.log (32/27:ℝ)/q.totient := by
   have h1 : ⌊x⌋₊ ≤ ⌊2*x⌋₊ := Nat.floor_mono (by linarith)
   have h2 : ⌊3*x/2⌋₊ ≤ ⌊2*x⌋₊ := Nat.floor_mono (by linarith)
   rw [primeError_eq_sum_posPart_exact d q hx h1,
@@ -62,12 +60,16 @@ theorem tentMass_eq (x : ℝ) (hx : 0 < x) :
       (∑ n ∈ Icc 1 ⌊2*x⌋₊, lambdaClass d q n * (1/(n:ℝ)-1/x)⁺) -
       3*(∑ n ∈ Icc 1 ⌊2*x⌋₊, lambdaClass d q n * (1/(n:ℝ)-1/(3*x/2))⁺) +
       2*(∑ n ∈ Icc 1 ⌊2*x⌋₊, lambdaClass d q n * (1/(n:ℝ)-1/(2*x))⁺) := by
-    simp only [tentMass,tentWeight,posPart_def,he2,he3,mul_sub,mul_add,
-      Finset.sum_sub_distrib,Finset.sum_add_distrib,Finset.mul_sum]
-    ring_nf
+    unfold tentMass
+    rw [Finset.mul_sum, Finset.mul_sum, ← Finset.sum_sub_distrib, ← Finset.sum_add_distrib]
+    apply Finset.sum_congr rfl
+    intro n hn
+    simp only [tentWeight,posPart_def,he2,he3]
+    ring
   rw [hs]
   have hm := congrArg (fun t : ℝ ↦ t / (q.totient:ℝ)) (tent_log_main x hx)
   simp only [sub_div,add_div,mul_div_assoc] at hm
+  rw [show 3*(x/2) = 3*x/2 by ring] at hm
   linarith
 
 lemma lambdaClass_zero_of_not_modEq (n : ℕ) (h : ¬ n ≡ 1 [MOD q]) :
@@ -104,18 +106,20 @@ theorem tentMass_le_nonprime (x : ℝ) (hx : 0 < x)
     apply Finset.sum_congr rfl
     intro n hn
     by_cases hp : n.Prime
-    · simp [hp,hprime n hn hp,w]
-    · simp [hp,w]
+    · change w n = (if ¬n.Prime then w n else 0)
+      simp [hp,hprime n (by simpa [S] using hn) hp]
+    · change w n = (if ¬n.Prime then w n else 0)
+      simp [hp]
   rw [he,Chebyshev.psi_sub_theta_eq_sum_not_prime]
   have hS : S = Ioc 0 ⌊2*x⌋₊ := by ext n; simp [S]; omega
   rw [← hS,Finset.mul_sum]
   apply Finset.sum_le_sum
   intro n hn
-  have hλ := lambdaClass_le_two_mul_vonMangoldt (d := d) (q := q) n
+  have hlam := lambdaClass_le_two_mul_vonMangoldt (d := d) (q := q) n
   have hw := tent_weight_bounds (1/(n:ℝ)) (1/x) (by positivity : 0 ≤ 1/x)
   calc
     w n ≤ (2*vonMangoldt n)*((1/x)/3) :=
-      mul_le_mul hλ hw.2 hw.1 (by positivity)
+      mul_le_mul hlam hw.2 hw.1 (by positivity)
     _ = _ := by ring
 
 #print axioms lambdaClass_le_two_mul_vonMangoldt

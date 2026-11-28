@@ -319,17 +319,20 @@ theorem entireL_anchor (T : ℝ) :
   let z : ℂ := (17/16:ℂ)+(T:ℂ)*I
   have hz : z.re = 17/16 := by simp [z,Complex.add_re,Complex.mul_re]
   have hs : 1 < z.re := by linarith
-  let a : ℕ → ℂ := fun n ↦ χ n * (ArithmeticFunction.moebius n : ℂ)
+  let a : ℕ → ℂ := (fun n : ℕ ↦ χ n) * (fun n : ℕ ↦ (ArithmeticFunction.moebius n : ℂ))
   have ha (n : ℕ) : ‖a n‖ ≤ 1 := by
     have hm : ‖(ArithmeticFunction.moebius n : ℂ)‖ ≤ 1 := by
       norm_cast
       exact ArithmeticFunction.abs_moebius_le_one
-    rw [a,norm_mul]
+    change ‖χ n * (ArithmeticFunction.moebius n : ℂ)‖ ≤ 1
+    rw [norm_mul]
     simpa using mul_le_mul (χ.norm_le_one n) hm (norm_nonneg _) zero_le_one
   have hA : ‖LSeries a z‖ ≤ 17 := by
-    simpa using norm_LSeries_bounded_le a ha (s := z) (A := 16) (by norm_num) (by linarith)
+    have h := norm_LSeries_bounded_le a ha (s := z) (A := 16) (by norm_num) (by linarith)
+    norm_num at h ⊢
+    exact h
   have hprod : LSeries (fun n : ℕ ↦ χ n) z * LSeries a z = 1 := by
-    simpa [a,Pi.mul_apply] using LSeries.mul_mu_eq_one χ hs
+    exact LSeries.mul_mu_eq_one χ hs
   have hp := congrArg norm hprod
   rw [norm_mul,norm_one] at hp
   have hL : 1/17 ≤ ‖LSeries (fun n : ℕ ↦ χ n) z‖ := by
@@ -343,9 +346,12 @@ theorem entireL_anchor (T : ℝ) :
       simp [hz] at hh
       linarith
     change 1/272 ≤ ‖entireL (1 : DirichletCharacter ℂ N) z‖
-    rw [entireL]
-    simp only [if_pos rfl, LFunctionTrivChar₁, Function.update_of_ne hz1, norm_mul]
-    nlinarith [mul_le_mul hzN hL (by norm_num : (0:ℝ) ≤ 1/17) (norm_nonneg (z-1))]
+    have he : entireL (1 : DirichletCharacter ℂ N) z = (z-1) * (1 : DirichletCharacter ℂ N).LFunction z := by
+      simp [entireL, LFunctionTrivChar₁, Function.update_of_ne hz1, hz1]
+    rw [he,norm_mul]
+    calc
+      (1/272:ℝ) = (1/16)*(1/17) := by norm_num
+      _ ≤ _ := mul_le_mul hzN hL (by norm_num) (norm_nonneg (z-1))
   · have hr : entireL χ z = χ.LFunction z := by simp [entireL,hc]
     change 1/272 ≤ ‖entireL χ z‖
     rw [hr]
