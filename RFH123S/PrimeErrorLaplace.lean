@@ -35,7 +35,6 @@ theorem primeError_laplace_explicit (hd : d % 8 = 7) (h : M.Coprime d) (s : ℂ)
     quadTwist_ne_one _ d (by lia) h] at *
   simp (disch := fun_prop) [integral_sub, *]
   linear_combination (norm := field (disch := grind [zero_re, one_re])) e 1 / s - e 0 / (s - 1)
-  grind [ofReal_one]
   
 theorem logDerivMean_real_at_one (hd : d % 8 = 7) (h : M.Coprime d) :
     logDerivMean d M 1 = ((logDerivMean d M 1).re : ℂ) := by
