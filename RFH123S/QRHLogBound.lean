@@ -37,7 +37,11 @@ theorem logDeriv_bound_of_qrh {q : ℕ} [NeZero q]
   have hbound (w : ℂ) (hw : w ∈ ball a (3*(1/8:ℝ)/2)) :
       ‖entireL χ w‖ ≤ B := by
     have h := RFH123S.Growth.entireL_growth χ (s := w) (by linarith [(hd w hw).1])
-    exact h.trans (by unfold B; have hh := (hd w hw).2; gcongr <;> linarith)
+    apply h.trans
+    unfold B
+    have hh : 2+‖w‖ ≤ 4+|z.im| := by linarith [(hd w hw).2]
+    exact mul_le_mul_of_nonneg_left
+      (pow_le_pow_left₀ (by positivity) hh 2) (by positivity)
   have hdz : dist z a ≤ (1/8:ℝ) := by
     have he : z-a = ((z.re-17/16:ℝ):ℂ) := by
       apply Complex.ext <;> simp [a,add_re,mul_re,sub_re,add_im,mul_im,sub_im]

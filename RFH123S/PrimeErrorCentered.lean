@@ -76,9 +76,11 @@ theorem centeredError_continuous : Continuous (centeredError d M) := by
     filter_upwards [Ioi_mem_nhds hv] with x hx
     exact (centeredError_nonneg_arg hx.le).symm
   · by_cases hneg : v < 0
-    · apply (continuousAt_const (y:= (0:ℝ))).congr
+    · have H : ContinuousAt (fun _ : ℝ ↦ (0:ℝ)) v := continuousAt_const
+      apply H.congr
       filter_upwards [Iio_mem_nhds hneg] with x hx
-      simp [centeredError,not_le.mpr hx]
+      have hx' : x < 0 := hx
+      simp [centeredError,not_le.mpr hx']
     · have he : v = 0 := by linarith
       subst v
       have H : ContinuousAt (fun x : ℝ ↦ primeError d M (Real.exp x) +

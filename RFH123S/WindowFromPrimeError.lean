@@ -38,7 +38,7 @@ theorem exists_prime_window_of_error
   by_contra! hno
   have hu := tentMass_le_nonprime d q x (by linarith) (by
     rintro ⟨p,hp,hm,h1,h2⟩
-    exact hno p hp hm h1 h2)
+    exact (not_lt_of_ge (hno p hp hm h1)) h2)
   have hk : Chebyshev.psi (2*x)-Chebyshev.theta (2*x) ≤ max K 0 * sqrt (2*x) :=
     (hK (2*x)).trans (mul_le_mul_of_nonneg_right (le_max_left _ _) (sqrt_nonneg _))
   have hb := hu.trans (mul_le_mul_of_nonneg_left hk (by positivity : 0 ≤ 2/(3*x)))
@@ -60,11 +60,12 @@ theorem window_scalar_absorption (C K B : ℝ) (hC : 0 ≤ C) (hK : 0 ≤ K) (hB
     eventually_ge_atTop (32*(A/k+1))] with u hu huB huA
   intro U q d hU hq hqexp hd hd31 phi hphi hpq
   have hgap : 2*B*u ≤ U/32 := by nlinarith [mul_le_mul_of_nonneg_right huB (by linarith : 0 ≤ u)]
+  have hU0 : 0 ≤ U := (sq_nonneg u).trans hU
   have hlog : log (2*q*d) ≤ 62*q := by
     exact (Real.log_le_self (by positivity)).trans (by nlinarith)
   have hlog0 : 0 ≤ log (2*q*d) := by apply Real.log_nonneg; nlinarith
   have he1 : phi*(6*C*log (2*q*d)*(exp U)^(-(1/16:ℝ))) ≤ 372*C*exp (-U/32) := by
-    rw [← Real.exp_mul]
+    rw [← Real.exp_mul, show U * -(1/16:ℝ) = -U/16 by ring]
     calc
       _ ≤ 372*C*q^2*exp (-U/16) := by
         have h1 := mul_le_mul hpq hlog hlog0 (by linarith : 0 ≤ q)
@@ -84,10 +85,12 @@ theorem window_scalar_absorption (C K B : ℝ) (hC : 0 ≤ C) (hK : 0 ≤ K) (hB
     calc
       _ ≤ exp (B*u)*((2/(3*exp U))*K*(2*exp (U/2))) := by gcongr; exact hpq.trans hqexp
       _ = (4/3)*K*exp (B*u-U/2) := by
-        rw [Real.exp_sub,Real.exp_sub]
-        field_simp [Real.exp_ne_zero]
-        rw [← Real.exp_nat_mul]
-        ring_nf
+        rw [Real.exp_sub]
+        have hsq : exp U = (exp (U/2))^2 := by
+          rw [← Real.exp_nat_mul]
+          congr 1 <;> push_cast <;> ring
+        rw [hsq]
+        field_simp [Real.exp_ne_zero] <;> ring
       _ ≤ 2*K*exp (-U/32) := by
         gcongr <;> linarith
   have hdec : A*exp (-U/32) < k := by
@@ -95,7 +98,7 @@ theorem window_scalar_absorption (C K B : ℝ) (hC : 0 ≤ C) (hK : 0 ≤ K) (hB
     have hex : A/k < exp (U/32) := by linarith [Real.add_one_le_exp (U/32)]
     rw [show -U/32 = -(U/32) by ring,Real.exp_neg]
     apply (mul_inv_lt_iff₀ (Real.exp_pos _)).2
-    exact (div_lt_iff₀ hk).1 hex
+    simpa [mul_comm] using (div_lt_iff₀ hk).1 hex
   apply (lt_div_iff₀ hphi).2
   dsimp [A,k] at hdec
   nlinarith
@@ -117,7 +120,8 @@ theorem polylogPrimeWindows_of_uniformPrimeError (h : UniformPrimeError)
   let d := auxDiscriminant P.d
   letI : Fact d.Prime := ⟨auxDiscriminant_prime P.d⟩
   have hq : q = (18480*P.d)^(2*(s+6)) := by
-    simp [q,Parameters.Mω,hP,pow_mul,Nat.mul_comm]
+    simp only [q,Parameters.Mω,hP,← pow_mul]
+    congr 1 <;> omega
   have hcop : q.Coprime d := by rw [hq]; exact auxDiscriminant_coprime P.d s P.d_prime
   have hq1 : (1:ℝ) ≤ q := by exact_mod_cast NeZero.pos q
   have hqB : (q:ℝ) ≤ exp (B*u) := by
@@ -147,8 +151,9 @@ theorem polylogPrimeWindows_of_uniformPrimeError (h : UniformPrimeError)
   rw [Real.log_mul (by norm_num : (2:ℝ) ≠ 0) (Real.exp_ne_zero _),Real.log_exp] at hhi'
   have hL4 : 4 ≤ L := by nlinarith
   have hsqrt : 2 ≤ sqrt L := by
-    rw [← Real.sqrt_sq_eq_abs (2:ℝ)]
-    simpa using Real.sqrt_le_sqrt hL4
+    have hh := Real.sqrt_le_sqrt hL4
+    norm_num at hh
+    exact hh
   refine ⟨p,hp,hmod, hlo'.le, ?_⟩
   linarith [Real.log_le_self (by norm_num : (0:ℝ) ≤ 2)]
 

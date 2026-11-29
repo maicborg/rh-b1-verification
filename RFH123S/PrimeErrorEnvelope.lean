@@ -33,11 +33,11 @@ lemma vertical_denominator (a t c : ℝ) (hc : 0 < c) (hc1 : c ≤ 1)
   have htA : |t| ≤ ‖s‖ := by simpa [s,Complex.add_im,Complex.mul_im] using Complex.abs_im_le_norm s
   have htB : |t| ≤ ‖s-1‖ := by simpa [s,Complex.sub_im,Complex.add_im,Complex.mul_im] using Complex.abs_im_le_norm (s-1)
   have hprod1 : c*c ≤ ‖s‖*‖s-1‖ := mul_le_mul hA hB hc.le (norm_nonneg _)
-  have hprod2 : |t|*|t| ≤ ‖s‖*‖s-1‖ := mul_le_mul htA htB (abs_nonneg _) (norm_nonneg _)
+  have hprod2 : |t| * |t| ≤ ‖s‖*‖s-1‖ := mul_le_mul htA htB (abs_nonneg _) (norm_nonneg _)
   have hc2 : c^2 ≤ 1 := by nlinarith
-  have hprod3 : c^2*|t|^2 ≤ ‖s‖*‖s-1‖ := by
+  have hprod3 : c^2 * |t|^2 ≤ ‖s‖*‖s-1‖ := by
     calc
-      _ ≤ 1*|t|^2 := mul_le_mul_of_nonneg_right hc2 (sq_nonneg _)
+      _ ≤ 1 * |t|^2 := mul_le_mul_of_nonneg_right hc2 (sq_nonneg _)
       _ ≤ _ := by nlinarith
   change _ ≤ ‖s*(s-1)‖
   rw [norm_mul]
@@ -50,7 +50,8 @@ def heightEnvelope (t : ℝ) : ℝ := (1+|t|)^(-(3/2:ℝ))
 
 theorem integrable_heightEnvelope : Integrable heightEnvelope := by
   have h := integrable_one_add_norm (E:=ℝ) (μ:=volume) (r:=3/2) (by simp; norm_num)
-  simpa [heightEnvelope,Real.norm_eq_abs] using h
+  unfold heightEnvelope
+  simpa only [Real.norm_eq_abs] using h
 
 /-- A square-root growth bound for the numerator of the exact centered
 kernel implies an integrable vertical majorant. -/
@@ -72,7 +73,10 @@ theorem centeredKernel_vertical_bound (g : ℂ → ℂ) (a c D : ℝ)
   rw [centeredKernel_eq _ hs,norm_div]
   calc
     _ ≤ (D*(1+|t|)^(1/2:ℝ))/(c^2/4*(1+|t|)^2) :=
-      div_le_div_of_nonneg_of_le (norm_nonneg _) (hnum t) hdenpos hden
+      calc
+        _ ≤ (D*(1+|t|)^(1/2:ℝ)) / ‖s*(s-1)‖ :=
+          div_le_div_of_nonneg_right (hnum t) (norm_nonneg _)
+        _ ≤ _ := div_le_div_of_nonneg_left (by positivity) hdenpos hden
     _ = _ := by
       unfold heightEnvelope
       have hp : 0 < 1+|t| := by positivity
