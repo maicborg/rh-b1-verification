@@ -146,3 +146,71 @@ patch_rellich_next("Analysis/FunctionalSpaces/Sobolev/Euclidean/Translation.lean
 patch_rellich_next("Analysis/FunctionalSpaces/Sobolev/Euclidean/Translation.lean", "      simpa [Function.comp, Pi.add_apply] using\n        (Measure.QuasiMeasurePreserving.ae_eq_comp\n          (MeasureTheory.measurePreserving_add_right μ a).quasiMeasurePreserving hf)", "      exact Measure.QuasiMeasurePreserving.ae_eq_comp\n          (MeasureTheory.measurePreserving_add_right μ a).quasiMeasurePreserving hf", 2)
 patch_rellich_next("Analysis/FunctionalSpaces/Sobolev/Euclidean/Translation.lean", "    simpa [translateC1c, translate] using\n      (memLp_of_mem_C1c (μ := μ) (E := E) (translateC1c (E := E) a f).2).coeFn_toLp", "    exact (memLp_of_mem_C1c (μ := μ) (E := E) (translateC1c (E := E) a f).2).coeFn_toLp", 1)
 patch_rellich_next("Analysis/FunctionalSpaces/Sobolev/Euclidean/L2Compactness/Smoothing.lean", "(s := K) (f := fun x : E => u x) hKm).2 hu", "(s := K) (f := fun x : E => u x) hKm.nullMeasurableSet).2 hu", 2)
+
+# Third Rellich compatibility layer, pinned sources only.
+p = pnt / "RellichKondrachov/Analysis/FunctionalSpaces/Sobolev/Euclidean/L2Compactness/Compactness.lean"
+s = p.read_text()
+old = "simpa using this.comp continuous_subtype_val"
+new = "exact this.comp continuous_subtype_val"
+assert s.count(old) == 1, (str(p), old)
+p.write_text(s.replace(old, new))
+p = pnt / "RellichKondrachov/Analysis/FunctionalSpaces/Sobolev/Euclidean/TranslationEstimateL2.lean"
+s = p.read_text()
+old = "simpa [Function.comp, Pi.add_apply] using\n          (Measure.QuasiMeasurePreserving.ae_eq_comp\n            (MeasureTheory.measurePreserving_add_right μ a).quasiMeasurePreserving hf)"
+new = "exact Measure.QuasiMeasurePreserving.ae_eq_comp\n          (MeasureTheory.measurePreserving_add_right μ a).quasiMeasurePreserving hf"
+assert s.count(old) == 1, (str(p), old)
+p.write_text(s.replace(old, new))
+p = pnt / "RellichKondrachov/Analysis/FunctionalSpaces/Sobolev/Euclidean/TranslationEstimateL2.lean"
+s = p.read_text()
+old = "simp_rw [MeasureTheory.eLpNorm_eq_lintegral_rpow_enorm_toReal\n      h2_ne0 h2_netop, ENNReal.toReal_ofNat] at *"
+new = "rw [MeasureTheory.eLpNorm_eq_lintegral_rpow_enorm_toReal h2_ne0 h2_netop,\n      MeasureTheory.eLpNorm_eq_lintegral_rpow_enorm_toReal h2_ne0 h2_netop]\n    norm_num only [ENNReal.toReal_ofNat]"
+assert s.count(old) == 1, (str(p), old)
+p.write_text(s.replace(old, new))
+p = pnt / "RellichKondrachov/Analysis/FunctionalSpaces/Sobolev/Euclidean/L2Compactness/Approximation.lean"
+s = p.read_text()
+old = "local instance instIsProbabilityMeasure_kernelMeasure"
+new = "private theorem instIsProbabilityMeasure_kernelMeasure"
+assert s.count(old) == 1, (str(p), old)
+p.write_text(s.replace(old, new))
+p = pnt / "RellichKondrachov/Analysis/FunctionalSpaces/Sobolev/Euclidean/L2Compactness/Approximation.lean"
+s = p.read_text()
+old = "simpa [Function.comp] using (hmp.quasiMeasurePreserving.ae_eq_comp hF_ae)"
+new = "exact hmp.quasiMeasurePreserving.ae_eq_comp hF_ae"
+assert s.count(old) == 1, (str(p), old)
+p.write_text(s.replace(old, new))
+p = pnt / "RellichKondrachov/Analysis/FunctionalSpaces/Sobolev/Euclidean/L2Compactness/Approximation.lean"
+s = p.read_text()
+old = "simpa using hdiff.pow_const 2"
+new = "filter_upwards [hdiff] with x hx\n      exact congrArg (fun r : ℝ => r ^ 2) hx"
+assert s.count(old) == 1, (str(p), old)
+p.write_text(s.replace(old, new))
+p = pnt / "RellichKondrachov/Analysis/FunctionalSpaces/Sobolev/Euclidean/L2Compactness/Approximation.lean"
+s = p.read_text()
+old = "simpa [sub_eq_add_neg, add_comm, add_left_comm, add_assoc] using hadd.comp hneg"
+new = "convert hadd.comp hneg using 1\n    funext t\n    simp [Function.comp_def, sub_eq_add_neg, add_comm]"
+assert s.count(old) == 1, (str(p), old)
+p.write_text(s.replace(old, new))
+p = pnt / "RellichKondrachov/Analysis/FunctionalSpaces/Sobolev/Euclidean/L2Compactness/Approximation.lean"
+s = p.read_text()
+old = "simpa using hSF_ae.pow_const 2"
+new = "filter_upwards [hSF_ae] with x hx\n      exact congrArg (fun r : ℝ => r ^ 2) hx"
+assert s.count(old) == 1, (str(p), old)
+p.write_text(s.replace(old, new))
+p = pnt / "RellichKondrachov/Analysis/FunctionalSpaces/Sobolev/Euclidean/L2Compactness/Approximation.lean"
+s = p.read_text()
+old = "simpa [Function.comp] using this"
+new = "exact this"
+assert s.count(old) == 2, (str(p), old)
+p.write_text(s.replace(old, new))
+p = pnt / "RellichKondrachov/Analysis/FunctionalSpaces/Sobolev/Euclidean/L2Compactness/Approximation.lean"
+s = p.read_text()
+old = "simpa [Measure.map_fst_prod] using hf_mem.1"
+new = "simpa [Measure.map_fst_prod] using hf_mem.aestronglyMeasurable"
+assert s.count(old) == 1, (str(p), old)
+p.write_text(s.replace(old, new))
+p = pnt / "RellichKondrachov/Analysis/FunctionalSpaces/Sobolev/Euclidean/L2Compactness/Approximation.lean"
+s = p.read_text()
+old = "simpa [h] using (hsub'.pow 2)"
+new = "exact hsub'.pow 2"
+assert s.count(old) == 1, (str(p), old)
+p.write_text(s.replace(old, new))
