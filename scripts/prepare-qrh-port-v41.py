@@ -75,3 +75,60 @@ shutil.copytree(rellich/"RellichKondrachov",pnt/"RellichKondrachov")
 with (pnt/"lakefile.toml").open("a") as out:
     out.write('\n[[lean_lib]]\nname = "RellichKondrachov"\nglobs = ["RellichKondrachov.+"]\n')
 print("Rellich original pin restored; compatibility remains subject to Lean build")
+
+# Lean 4.35 / Mathlib pinned compatibility, V41 follow-up. Only temporary copies.
+# Preserve all original statements; explicit pointwise rewrites and null-measurability.
+p = pnt / "RellichKondrachov/Analysis/FunctionalSpaces/Sobolev/Euclidean/L2Compactness/Kernels.lean"
+s = p.read_text()
+old = "    simpa [ψ] using (continuous_const.mul hf_cont)"
+new = "    rw [show ψ = (fun _ : E => I⁻¹) * f by\n      funext x\n      simp only [ψ, Pi.mul_apply]]\n    exact continuous_const.mul hf_cont"
+assert s.count(old) == 1, (str(p), old)
+s = s.replace(old, new)
+old = "    simpa [ψ, smul_eq_mul] using\n      (HasCompactSupport.smul_left (f := fun _x : E => I⁻¹) (f' := f) hf_cs)"
+new = "    rw [show ψ = (fun _ : E => I⁻¹) • f by\n      funext x\n      simp only [ψ, Pi.smul_apply', smul_eq_mul]]\n    exact HasCompactSupport.smul_left (f := fun _x : E => I⁻¹) (f' := f) hf_cs"
+assert s.count(old) == 1, (str(p), old)
+s = s.replace(old, new)
+p.write_text(s)
+p = pnt / "RellichKondrachov/Analysis/FunctionalSpaces/Sobolev/Euclidean/H1.lean"
+s = p.read_text()
+old = "    simpa using (HasCompactSupport.smul_left (f := fun _ : E => c) hf.2)"
+new = "    rw [show c • f = (fun _ : E => c) • f by\n      funext x\n      simp only [Pi.smul_apply, Pi.smul_apply']]\n    exact HasCompactSupport.smul_left (f := fun _ : E => c) hf.2"
+assert s.count(old) == 1, (str(p), old)
+s = s.replace(old, new)
+old = "  simpa [grad] using this"
+new = "  unfold grad\n  exact this"
+assert s.count(old) == 1, (str(p), old)
+s = s.replace(old, new)
+old = "  simpa [grad] using\n    (HasCompactSupport.comp_left (f := fderiv ℝ f) (g := (InnerProductSpace.toDual ℝ E).symm)\n      hf' (by simp))"
+new = "  change HasCompactSupport (⇑(InnerProductSpace.toDual ℝ E).symm ∘ fderiv ℝ f)\n  exact HasCompactSupport.comp_left (f := fderiv ℝ f) (g := (InnerProductSpace.toDual ℝ E).symm)\n      hf' (by simp)"
+assert s.count(old) == 1, (str(p), old)
+s = s.replace(old, new)
+old = "    simpa [grad, Function.comp] using\n      (tsupport_comp_subset\n        (g := (InnerProductSpace.toDual ℝ E).symm) (hg := by simp)\n        (f := fderiv ℝ f))"
+new = "    change tsupport (⇑(InnerProductSpace.toDual ℝ E).symm ∘ fderiv ℝ f) ⊆ tsupport (fderiv ℝ f)\n    exact tsupport_comp_subset\n        (g := (InnerProductSpace.toDual ℝ E).symm) (hg := by simp)\n        (f := fderiv ℝ f)"
+assert s.count(old) == 1, (str(p), old)
+s = s.replace(old, new)
+p.write_text(s)
+p = pnt / "RellichKondrachov/MeasureTheory/Function/LpSpace/Restrict.lean"
+s = p.read_text()
+old = "(f := fun x : α => f x) hs).2 hf"
+new = "(f := fun x : α => f x) hs.nullMeasurableSet).2 hf"
+assert s.count(old) == 1, (str(p), old)
+s = s.replace(old, new)
+old = "(f := fun x : α => f x) hs).2 (Lp.memLp f)"
+new = "(f := fun x : α => f x) hs.nullMeasurableSet).2 (Lp.memLp f)"
+assert s.count(old) == 1, (str(p), old)
+s = s.replace(old, new)
+old = "(f := fun x : α => f x) hs)\n    -- Combine"
+new = "(f := fun x : α => f x) hs.nullMeasurableSet)\n    -- Combine"
+assert s.count(old) == 1, (str(p), old)
+s = s.replace(old, new)
+old = "      simpa using (Lp.coeFn_add (μ := μ.restrict s) f g)"
+new = "      filter_upwards [Lp.coeFn_add (μ := μ.restrict s) f g] with x hx\n      simpa only [Pi.add_apply] using hx"
+assert s.count(old) == 1, (str(p), old)
+s = s.replace(old, new)
+old = "      simpa using (Lp.coeFn_smul (μ := μ.restrict s) c f)"
+new = "      filter_upwards [Lp.coeFn_smul (μ := μ.restrict s) c f] with x hx\n      simpa only [Pi.smul_apply] using hx"
+assert s.count(old) == 1, (str(p), old)
+s = s.replace(old, new)
+p.write_text(s)
+print("Rellich V41 follow-up: 11 checked source anchors; no declaration removed")
