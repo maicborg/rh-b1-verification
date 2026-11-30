@@ -1,4 +1,4 @@
-name: RFH | V43 QRH Rellich operator norm compatibility
+name: RFH | V44 QRH Eisenstein API compatibility
 on:
   push:
     branches: [assembly/rfh-123-simplified]
@@ -51,8 +51,9 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: port/.lake/build
-          key: qrh-v43-435-${{ runner.os }}-${{ github.sha }}
+          key: qrh-v44-435-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
+            qrh-v43-435-Linux-96e4d26767b56ba0fe2f028ecc27b27e7b08138e
             qrh-v42-435-Linux-48c5385de3c6bb053c99c22a2ff29cf6ce535d46
             qrh-v41-435-Linux-4de096e102df5f9db72c3b1a4d0f2324602ea820
             qrh-v40-435-Linux-240c8da946c63c1e2e6e64dcb085fdf9887ce68a
@@ -69,6 +70,11 @@ jobs:
         run: |
           set -o pipefail
           lake build +RellichKondrachov.Analysis.FunctionalSpaces.Sobolev.Euclidean.Rellich 2>&1 | tee "$GITHUB_WORKSPACE/logs/rellich.log"
+      - name: Verify the two repaired Eisenstein modules
+        working-directory: port
+        run: |
+          set -o pipefail
+          lake build +OAI.NumberTheory.DirichletL.Eisenstein.CuspHeight +OAI.NumberTheory.DirichletL.Eisenstein.CompactEnergyFamilies 2>&1 | tee "$GITHUB_WORKSPACE/logs/eisenstein.log"
       - name: Build original producer and compact entireL
         working-directory: port
         run: |
@@ -84,9 +90,9 @@ jobs:
         if: always()
         with:
           path: port/.lake/build
-          key: qrh-v43-435-${{ runner.os }}-${{ github.sha }}
+          key: qrh-v44-435-${{ runner.os }}-${{ github.sha }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qrh-port-v43
+          name: qrh-port-v44
           path: logs/

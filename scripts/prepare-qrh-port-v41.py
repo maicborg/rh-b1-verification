@@ -230,3 +230,17 @@ patch_rellich_next("Analysis/FunctionalSpaces/Sobolev/Euclidean/L2Compactness/Tr
 
 # V43: use the same local operator-norm notation as le_opNorm.
 patch_rellich_next("Analysis/FunctionalSpaces/Sobolev/Euclidean/Rellich.lean", "  let C : ℝ :=\n    (h1ToL2 (μ := (volume : Measure E)) (E := E)).opNorm", "  let C : ℝ :=\n    ‖h1ToL2 (μ := (volume : Measure E)) (E := E)‖", 1)
+
+# V44: explicit Fin 3 projection and null-measurable indicator on pinned sources.
+p = pnt / "OAI/NumberTheory/DirichletL/Eisenstein/CuspHeight.lean"
+s = p.read_text()
+old = "(contDiff_apply ℝ ℝ 2)"
+new = "(contDiff_apply ℝ (fun _ : Fin 3 => ℝ) (2 : Fin 3))"
+assert s.count(old) == 1, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
+p = pnt / "OAI/NumberTheory/DirichletL/Eisenstein/CompactEnergyFamilies.lean"
+s = p.read_text()
+old = "((Lp.memLp f).indicator hK)"
+new = "((Lp.memLp f).indicator hK.nullMeasurableSet)"
+assert s.count(old) == 2, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
