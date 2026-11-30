@@ -13,7 +13,7 @@ theorem determinant_recurrence_product
   induction m generalizing i with
   | zero => simp [hzero]
   | succ m ih =>
-    rw [hstep, ih (i+1), Finset.prod_range_succ_comm]
+    rw [hstep, ih (i+1), Finset.prod_range_succ']
     have hprod :
         (∏ j ∈ Finset.range m, (s (i+1+j) * q (i+1+j) (m-1-j) ^ D)) =
         ∏ j ∈ Finset.range m, (s (i+(j+1)) * q (i+(j+1)) (m+1-1-(j+1)) ^ D) := by
@@ -24,7 +24,7 @@ theorem determinant_recurrence_product
       rw [ha, hb]
     rw [hprod]
     simp only [Nat.add_zero, Nat.add_sub_cancel, Nat.sub_zero]
-    ring
+    <;> ring
 
 #print axioms determinant_recurrence_product
 end RFH123V2
