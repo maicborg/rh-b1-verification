@@ -132,3 +132,17 @@ assert s.count(old) == 1, (str(p), old)
 s = s.replace(old, new)
 p.write_text(s)
 print("Rellich V41 follow-up: 11 checked source anchors; no declaration removed")
+
+# Rellich next dependency layer: exact proof-term compatibility only.
+def patch_rellich_next(path, old, replacement, count):
+    p = pnt / 'RellichKondrachov' / path
+    s = p.read_text()
+    assert s.count(old) == count, (path, old, s.count(old))
+    p.write_text(s.replace(old, replacement))
+patch_rellich_next("Analysis/FunctionalSpaces/Sobolev/Euclidean/Translation.lean", "  simpa [translate] using hf.comp (contDiff_id.add contDiff_const)", "  change ContDiff ℝ 1 (f ∘ fun x : E => x + a)\n  exact hf.comp (contDiff_id.add contDiff_const)", 1)
+patch_rellich_next("Analysis/FunctionalSpaces/Sobolev/Euclidean/Translation.lean", "  simpa [translate] using hf.comp_homeomorph (Homeomorph.addRight a)", "  change HasCompactSupport (f ∘ (Homeomorph.addRight a))\n  exact hf.comp_homeomorph (Homeomorph.addRight a)", 1)
+patch_rellich_next("Analysis/FunctionalSpaces/Sobolev/Euclidean/Translation.lean", "  simpa [translate] using (fderiv_comp_add_right (𝕜 := ℝ) (f := f) (x := x) a)", "  change fderiv ℝ (fun y : E => f (y + a)) x = fderiv ℝ f (x + a)\n  exact fderiv_comp_add_right (𝕜 := ℝ) (f := f) (x := x) a", 1)
+patch_rellich_next("Analysis/FunctionalSpaces/Sobolev/Euclidean/Translation.lean", "  simpa [translateL2] using\n    (MeasureTheory.Lp.coeFn_compMeasurePreserving (g := (g : MeasureTheory.Lp F (2 : ENNReal) μ))\n      (hf := MeasureTheory.measurePreserving_add_right μ a))", "  unfold translateL2\n  exact MeasureTheory.Lp.coeFn_compMeasurePreserving (g := (g : MeasureTheory.Lp F (2 : ENNReal) μ))\n      (hf := MeasureTheory.measurePreserving_add_right μ a)", 1)
+patch_rellich_next("Analysis/FunctionalSpaces/Sobolev/Euclidean/Translation.lean", "      simpa [Function.comp, Pi.add_apply] using\n        (Measure.QuasiMeasurePreserving.ae_eq_comp\n          (MeasureTheory.measurePreserving_add_right μ a).quasiMeasurePreserving hf)", "      exact Measure.QuasiMeasurePreserving.ae_eq_comp\n          (MeasureTheory.measurePreserving_add_right μ a).quasiMeasurePreserving hf", 2)
+patch_rellich_next("Analysis/FunctionalSpaces/Sobolev/Euclidean/Translation.lean", "    simpa [translateC1c, translate] using\n      (memLp_of_mem_C1c (μ := μ) (E := E) (translateC1c (E := E) a f).2).coeFn_toLp", "    exact (memLp_of_mem_C1c (μ := μ) (E := E) (translateC1c (E := E) a f).2).coeFn_toLp", 1)
+patch_rellich_next("Analysis/FunctionalSpaces/Sobolev/Euclidean/L2Compactness/Smoothing.lean", "(s := K) (f := fun x : E => u x) hKm).2 hu", "(s := K) (f := fun x : E => u x) hKm.nullMeasurableSet).2 hu", 2)
