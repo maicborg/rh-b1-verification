@@ -1,0 +1,33 @@
+name: RFH 123 V2 - budget microtest
+on:
+  push:
+    branches:
+      - assembly/rfh-123-simplified-v2
+    paths:
+      - 'RFH123V2/**'
+      - '.github/workflows/rfh-123-v2-budget.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  budget:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned Lean
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Resolve dependencies
+        run: lake update
+      - name: Mathlib cache
+        run: lake exe cache get
+      - name: Compile budget lemma and audit axioms
+        shell: bash
+        run: |
+          set -euo pipefail
+          lake env lean RFH123V2/Budget.lean | tee budget.log
+          if grep -Eq 'sorryAx|declaration uses .sorry.' budget.log; then exit 1; fi
