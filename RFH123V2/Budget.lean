@@ -26,7 +26,9 @@ theorem budget_of_deficit
     linarith only [hC, hV, hI]
   have htotal : d * (m * rem) ≤ d * (E + L + rho * K + 2 * I) := by
     nlinarith only [hjoin, hmul]
-  exact (mul_le_mul_left hd).mp htotal
+  by_contra hn
+  have hlt : E + L + rho * K + 2 * I < m * rem := lt_of_not_ge hn
+  exact (not_lt_of_ge htotal) (mul_lt_mul_of_pos_left hlt hd)
 
 #print axioms budget_of_deficit
 end RFH123V2
