@@ -1,4 +1,4 @@
-name: RFH | V41 QRH pinned Rellich dependency
+name: RFH | V42 QRH pointwise Rellich compatibility
 on:
   push:
     branches: [assembly/rfh-123-simplified]
@@ -51,8 +51,9 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: port/.lake/build
-          key: qrh-v41-435-${{ runner.os }}-${{ github.sha }}
+          key: qrh-v42-435-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
+            qrh-v41-435-Linux-4de096e102df5f9db72c3b1a4d0f2324602ea820
             qrh-v40-435-Linux-240c8da946c63c1e2e6e64dcb085fdf9887ce68a
             qrh-v37-435-Linux-df886fd2930dd02d3af157fcbfe9528f67dee9f5
             qrh-v35-435-Linux-220a21c84827fc7bc6ac382bee3cdec7977282e0
@@ -82,9 +83,9 @@ jobs:
         if: always()
         with:
           path: port/.lake/build
-          key: qrh-v41-435-${{ runner.os }}-${{ github.sha }}
+          key: qrh-v42-435-${{ runner.os }}-${{ github.sha }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qrh-port-v41
+          name: qrh-port-v42
           path: logs/
