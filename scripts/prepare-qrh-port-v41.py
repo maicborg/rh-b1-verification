@@ -244,3 +244,16 @@ old = "((Lp.memLp f).indicator hK)"
 new = "((Lp.memLp f).indicator hK.nullMeasurableSet)"
 assert s.count(old) == 2, (str(p), old, s.count(old))
 p.write_text(s.replace(old, new))
+
+# V45: explicit dependent families in SeedHeight.
+p = pnt / "OAI/NumberTheory/DirichletL/Eisenstein/SeedHeight.lean"
+s = p.read_text()
+old = "contDiff_apply ℝ ℝ 2"
+new = "contDiff_apply ℝ (fun _ : Fin 3 => ℝ) (2 : Fin 3)"
+assert s.count(old) == 1
+s = s.replace(old, new)
+old = "contDiff_apply ℝ ℂ j"
+new = "contDiff_apply ℝ (fun _ : Fin 2 => ℂ) j"
+assert s.count(old) == 1
+s = s.replace(old, new)
+p.write_text(s)
