@@ -32,4 +32,5 @@ jobs:
           lake env lean RFH123V2/Budget.lean | tee budget.log
           lake env lean RFH123V2/TriangleWeights.lean | tee -a budget.log
           lake env lean RFH123V2/DeterminantRecurrence.lean | tee -a budget.log
+          lake env lean RFH123V2/LocalUnits.lean | tee -a budget.log
           if grep -Eq 'sorryAx|declaration uses .sorry.' budget.log; then exit 1; fi
