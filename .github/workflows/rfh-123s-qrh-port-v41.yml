@@ -44,7 +44,9 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
       - name: Prepare temporary source port and verify pins
         run: |
+          set -o pipefail
           mkdir -p logs
+          python3 -m py_compile scripts/prepare-qrh-port-v41.py
           python3 scripts/prepare-qrh-port-v41.py port oai compact rellich | tee logs/prepare.log
       - uses: actions/cache/restore@v4
         with:

@@ -163,8 +163,7 @@ p.write_text(s.replace(old, new))
 p = pnt / "RellichKondrachov/Analysis/FunctionalSpaces/Sobolev/Euclidean/TranslationEstimateL2.lean"
 s = p.read_text()
 old = "simp_rw [MeasureTheory.eLpNorm_eq_lintegral_rpow_enorm_toReal\n      h2_ne0 h2_netop, ENNReal.toReal_ofNat] at *"
-new = "rw [MeasureTheory.eLpNorm_eq_lintegral_rpow_enorm_toReal h2_ne0 h2_netop,\n      MeasureTheory.eLpNorm_eq_lintegral_rpow_enorm_toReal h2_ne0 h2_netop]\n    norm_num only [ENNReal.toReal_ofNat]
-    all_goals try first | exact (memLp_grad_of_mem_C1c (μ := μ) (E := E) f.2).aestronglyMeasurable | exact ((f.2.1.continuous.comp (continuous_id.add continuous_const)).sub f.2.1.continuous).aestronglyMeasurable"
+new = "rw [MeasureTheory.eLpNorm_eq_lintegral_rpow_enorm_toReal h2_ne0 h2_netop,\n      MeasureTheory.eLpNorm_eq_lintegral_rpow_enorm_toReal h2_ne0 h2_netop]\n    norm_num only [ENNReal.toReal_ofNat]\n    all_goals try first | exact (memLp_grad_of_mem_C1c (μ := μ) (E := E) f.2).aestronglyMeasurable | exact ((f.2.1.continuous.comp (continuous_id.add continuous_const)).sub f.2.1.continuous).aestronglyMeasurable"
 assert s.count(old) == 1, (str(p), old)
 p.write_text(s.replace(old, new))
 p = pnt / "RellichKondrachov/Analysis/FunctionalSpaces/Sobolev/Euclidean/L2Compactness/Approximation.lean"
