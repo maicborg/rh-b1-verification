@@ -363,3 +363,19 @@ old = "    Ideal.span (Set.singleton (freePrimaryPrime (data q m hm rows R F hF 
 new = "    Ideal.span (Singleton.singleton\n      (freePrimaryPrime (data q m hm rows R F hF hrows v J).movingIdeal (freeConductor q)\n        (activeModelPrimeEquiv q hq m hm rows R F hR hF hrows v e J P).val)) =\n      Sum.elim Subtype.val Subtype.val P := by\n  exact (freePrimaryPrime_span _ _ (data q m hm rows R F hF hrows v J).movingSupported\n    (activeModelPrimeEquiv q hq m hm rows R F hR hF hrows v e J P).val).trans\n      (activeModelPrimeEquiv_prime_val q hq m hm rows R F hR hF hrows v e J P)"
 assert s.count(old) == 1, (str(p), old, s.count(old))
 p.write_text(s.replace(old, new))
+
+# V57: Use the singleton constructor in the multiline maximality types.
+p = pnt / "OAI/NumberTheory/DirichletL/RowCompletion/ReflectedFibers.lean"
+s = p.read_text()
+old = "(Ideal.span {freePrimaryPrime (data q m hm rows R F hF hrows v J).movingIdeal\n        (CanonicalCoefficientClass.fixedBaseConductor q*Ideal.span {(72:Eis)}) P.val}:Ideal Eis).IsMaximal:="
+new = "(Ideal.span (Singleton.singleton (freePrimaryPrime (data q m hm rows R F hF hrows v J).movingIdeal\n        (CanonicalCoefficientClass.fixedBaseConductor q*Ideal.span {(72:Eis)}) P.val)) : Ideal Eis).IsMaximal :="
+assert s.count(old) == 2, (str(p), old, s.count(old))
+s = s.replace(old, new)
+old = "(Ideal.span {freePrimaryPrime D.movingIdeal\n        (CanonicalCoefficientClass.fixedBaseConductor q*Ideal.span {(72:Eis)}) P}:Ideal Eis).IsMaximal:="
+new = "(Ideal.span (Singleton.singleton (freePrimaryPrime D.movingIdeal\n        (CanonicalCoefficientClass.fixedBaseConductor q*Ideal.span {(72:Eis)}) P)) : Ideal Eis).IsMaximal :="
+assert s.count(old) == 1, (str(p), old, s.count(old))
+s = s.replace(old, new)
+old = "(Ideal.span {freePrimaryPrime D.movingIdeal\n        (CanonicalCoefficientClass.fixedBaseConductor q*Ideal.span {(72:Eis)}) P.val}:Ideal Eis).IsMaximal:="
+new = "(Ideal.span (Singleton.singleton (freePrimaryPrime D.movingIdeal\n        (CanonicalCoefficientClass.fixedBaseConductor q*Ideal.span {(72:Eis)}) P.val)) : Ideal Eis).IsMaximal :="
+assert s.count(old) == 1, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
