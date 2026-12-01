@@ -257,3 +257,11 @@ new = "contDiff_apply ℝ (fun _ : Fin 2 => ℂ) j"
 assert s.count(old) == 1
 s = s.replace(old, new)
 p.write_text(s)
+
+# V47: explicit projections after namespace migration.
+p = pnt / "OAI/NumberTheory/DirichletL/Reciprocity/KubotaCharacter.lean"
+s = p.read_text()
+old = "  exact ⟨hcompact.measurable,\n    ((Measure.absolutelyContinuous_of_le_smul (cuspStrip_restrict_le_compact a b ha)).map\n      (measurable_integralOrbitProjection _)).trans hcompact.absolutelyContinuous⟩"
+new = "  exact ⟨MeasureTheory.QuasiMeasurePreserving.measurable hcompact,\n    ((Measure.absolutelyContinuous_of_le_smul (cuspStrip_restrict_le_compact a b ha)).map\n      (measurable_integralOrbitProjection _)).trans\n      (MeasureTheory.QuasiMeasurePreserving.absolutelyContinuous hcompact)⟩"
+assert s.count(old) == 1, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
