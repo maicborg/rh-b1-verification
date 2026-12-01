@@ -281,3 +281,30 @@ old = " := kernelProjection_quasiMeasurePreserving.ae_eq_comp"
 new = " := MeasureTheory.QuasiMeasurePreserving.ae_eq_comp\n    kernelProjection_quasiMeasurePreserving"
 assert s.count(old) == 2, (str(p), old, s.count(old))
 p.write_text(s.replace(old, new))
+
+# V50: qualify the moved projections and AE composition in the next cusp modules.
+p = pnt / "OAI/NumberTheory/DirichletL/Eisenstein/ArbitraryCuspPullback.lean"
+s = p.read_text()
+old = """    ⟨hcompact.measurable,((Measure.absolutelyContinuous_of_le_smul
+      (arbitraryCusp_image_restrict_le M a b ha)).map
+        (measurable_integralOrbitProjection _)).trans hcompact.absolutelyContinuous⟩
+  exact himage.comp (arbitraryCusp_smul_measurePreserving M a b).quasiMeasurePreserving"""
+new = """    ⟨MeasureTheory.QuasiMeasurePreserving.measurable hcompact,
+      ((Measure.absolutelyContinuous_of_le_smul (arbitraryCusp_image_restrict_le M a b ha)).map
+        (measurable_integralOrbitProjection _)).trans
+        (MeasureTheory.QuasiMeasurePreserving.absolutelyContinuous hcompact)⟩
+  exact MeasureTheory.QuasiMeasurePreserving.comp himage
+    (arbitraryCusp_smul_measurePreserving M a b).quasiMeasurePreserving"""
+assert s.count(old) == 1, (str(p), old, s.count(old))
+s = s.replace(old, new)
+old = "  have he := (arbitraryCusp_quasiMeasurePreserving M a b ha).ae_eq_comp"
+new = "  have he := MeasureTheory.QuasiMeasurePreserving.ae_eq_comp\n    (arbitraryCusp_quasiMeasurePreserving M a b ha)"
+assert s.count(old) == 2, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
+
+p = pnt / "OAI/NumberTheory/DirichletL/Eisenstein/PrimePowerGaussSums.lean"
+s = p.read_text()
+old = ":=(kernelCuspHeight_quasiMeasurePreserving a b ha).ae_eq_comp"
+new = " := MeasureTheory.QuasiMeasurePreserving.ae_eq_comp\n    (kernelCuspHeight_quasiMeasurePreserving a b ha)"
+assert s.count(old) == 4, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
