@@ -308,3 +308,16 @@ old = ":=(kernelCuspHeight_quasiMeasurePreserving a b ha).ae_eq_comp"
 new = " := MeasureTheory.QuasiMeasurePreserving.ae_eq_comp\n    (kernelCuspHeight_quasiMeasurePreserving a b ha)"
 assert s.count(old) == 4, (str(p), old, s.count(old))
 p.write_text(s.replace(old, new))
+
+# V51: explicit positive divisor and finite coordinate family.
+p = pnt / "OAI/NumberTheory/DirichletL/Eisenstein/ConjugateCuspProfiles.lean"
+s = p.read_text()
+old = "(continuousAt_id.div_const 2).rpow_const (Or.inl (by positivity))"
+new = "(continuousAt_id.div_const 2).rpow_const (Or.inl (ne_of_gt (half_pos hx)))"
+assert s.count(old) == 2, (str(p), old, s.count(old))
+s = s.replace(old, new)
+old = "  (contDiff_apply ℝ ℝ 2).prodMk (spatialHorizontal_contDiff.of_le (by simp))"
+new = """  (contDiff_apply ℝ (fun _ : Fin 3 => ℝ) (2 : Fin 3)).prodMk
+    (spatialHorizontal_contDiff.of_le (by simp))"""
+assert s.count(old) == 1, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
