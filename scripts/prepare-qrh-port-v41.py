@@ -273,3 +273,11 @@ old = "  have he := (kernelCuspHeight_quasiMeasurePreserving a b ha).ae_eq_comp"
 new = "  have he := MeasureTheory.QuasiMeasurePreserving.ae_eq_comp\n    (kernelCuspHeight_quasiMeasurePreserving a b ha)"
 assert s.count(old) == 2, (str(p), old, s.count(old))
 p.write_text(s.replace(old, new))
+
+# V49: apply AE composition explicitly to the quotient projection.
+p = pnt / "OAI/NumberTheory/DirichletL/Eisenstein/ResidualFourierExpansion.lean"
+s = p.read_text()
+old = " := kernelProjection_quasiMeasurePreserving.ae_eq_comp"
+new = " := MeasureTheory.QuasiMeasurePreserving.ae_eq_comp\n    kernelProjection_quasiMeasurePreserving"
+assert s.count(old) == 2, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))

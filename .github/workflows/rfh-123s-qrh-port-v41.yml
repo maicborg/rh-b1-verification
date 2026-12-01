@@ -1,4 +1,4 @@
-name: RFH | V48 QRH ResidualFourierBounds API compatibility
+name: RFH | V49 QRH ResidualFourierExpansion API compatibility
 on:
   push:
     branches: [assembly/rfh-123-simplified]
@@ -51,8 +51,9 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: port/.lake/build
-          key: qrh-v47-435-Linux-9cb106555dc664d309d54b9ee06a7e0a389b3339
+          key: qrh-v48-435-Linux-407661ca064b78d7b99e0e0d2b069a3d201125fa
           restore-keys: |
+            qrh-v47-435-Linux-9cb106555dc664d309d54b9ee06a7e0a389b3339
             qrh-v46-435-Linux-0c1df3cbe1101a7f8b99d70883cd5c3290b4d5df
             qrh-v44-435-Linux-6180522901e052ff46ac66814fddd0d9776ad37f
             qrh-v43-435-Linux-96e4d26767b56ba0fe2f028ecc27b27e7b08138e
@@ -61,7 +62,6 @@ jobs:
             qrh-v40-435-Linux-240c8da946c63c1e2e6e64dcb085fdf9887ce68a
             qrh-v37-435-Linux-df886fd2930dd02d3af157fcbfe9528f67dee9f5
             qrh-v35-435-Linux-220a21c84827fc7bc6ac382bee3cdec7977282e0
-            qrh-v34-435-Linux-c4497d3aaf1bb9b67483c0c67233006e2cbe86ab
       - name: Mathlib cache
         working-directory: port
         run: lake exe cache get
@@ -90,6 +90,11 @@ jobs:
         run: |
           set -o pipefail
           lake build +OAI.NumberTheory.DirichletL.Eisenstein.ResidualFourierBounds 2>&1 | tee "$GITHUB_WORKSPACE/logs/residual-fourier.log"
+      - name: Verify ResidualFourierExpansion
+        working-directory: port
+        run: |
+          set -o pipefail
+          lake build +OAI.NumberTheory.DirichletL.Eisenstein.ResidualFourierExpansion 2>&1 | tee "$GITHUB_WORKSPACE/logs/residual-expansion.log"
       - name: Build original producer and compact entireL
         working-directory: port
         run: |
@@ -105,9 +110,9 @@ jobs:
         if: always()
         with:
           path: port/.lake/build
-          key: qrh-v48-435-${{ runner.os }}-${{ github.sha }}
+          key: qrh-v49-435-${{ runner.os }}-${{ github.sha }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qrh-port-v48
+          name: qrh-port-v49
           path: logs/
