@@ -1,4 +1,4 @@
-name: RFH | V51 QRH conjugate cusp profile compatibility
+name: RFH | V52 QRH correspondence pullback compatibility
 on:
   push:
     branches: [assembly/rfh-123-simplified]
@@ -51,8 +51,9 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: port/.lake/build
-          key: qrh-v50-435-Linux-cf0671ae1eca5f3a51ca91c350281da835b7f539
+          key: qrh-v51-435-Linux-9c967e80732f723fb37440bc374ce7f52b836811
           restore-keys: |
+            qrh-v50-435-Linux-cf0671ae1eca5f3a51ca91c350281da835b7f539
             qrh-v49-435-Linux-7dff7fd27450d0c2545deccd1b66912ab02bdf6b
             qrh-v48-435-Linux-407661ca064b78d7b99e0e0d2b069a3d201125fa
             qrh-v47-435-Linux-9cb106555dc664d309d54b9ee06a7e0a389b3339
@@ -61,7 +62,6 @@ jobs:
             qrh-v43-435-Linux-96e4d26767b56ba0fe2f028ecc27b27e7b08138e
             qrh-v42-435-Linux-48c5385de3c6bb053c99c22a2ff29cf6ce535d46
             qrh-v41-435-Linux-4de096e102df5f9db72c3b1a4d0f2324602ea820
-            qrh-v40-435-Linux-240c8da946c63c1e2e6e64dcb085fdf9887ce68a
       - name: Mathlib cache
         working-directory: port
         run: lake exe cache get
@@ -105,6 +105,11 @@ jobs:
         run: |
           set -o pipefail
           lake build +OAI.NumberTheory.DirichletL.Eisenstein.ConjugateCuspProfiles 2>&1 | tee "$GITHUB_WORKSPACE/logs/conjugate-cusp-profiles.log"
+      - name: Verify CorrespondencePullback
+        working-directory: port
+        run: |
+          set -o pipefail
+          lake build +OAI.NumberTheory.DirichletL.Eisenstein.CorrespondencePullback 2>&1 | tee "$GITHUB_WORKSPACE/logs/correspondence-pullback.log"
       - name: Build original producer and compact entireL
         working-directory: port
         run: |
@@ -120,9 +125,9 @@ jobs:
         if: always()
         with:
           path: port/.lake/build
-          key: qrh-v51-435-${{ runner.os }}-${{ github.sha }}
+          key: qrh-v52-435-${{ runner.os }}-${{ github.sha }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qrh-port-v51
+          name: qrh-port-v52
           path: logs/

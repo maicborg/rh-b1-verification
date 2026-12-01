@@ -321,3 +321,13 @@ new = """  (contDiff_apply ℝ (fun _ : Fin 3 => ℝ) (2 : Fin 3)).prodMk
     (spatialHorizontal_contDiff.of_le (by simp))"""
 assert s.count(old) == 1, (str(p), old, s.count(old))
 p.write_text(s.replace(old, new))
+
+# V52: make the cover map's AE composition explicit.
+p = pnt / "OAI/NumberTheory/DirichletL/Eisenstein/CorrespondencePullback.lean"
+s = p.read_text()
+old = """    ((integralCoverMap_quasiMeasurePreserving hJK
+      globalKubotaKernel_le_levelThree).ae_eq_comp hrep)"""
+new = """    (MeasureTheory.QuasiMeasurePreserving.ae_eq_comp
+      (integralCoverMap_quasiMeasurePreserving hJK globalKubotaKernel_le_levelThree) hrep)"""
+assert s.count(old) == 1, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
