@@ -347,3 +347,11 @@ old = "    have hh:=(integralProjection_quasiMeasurePreserving H hH).ae_eq_comp 
 new = "    have hh := MeasureTheory.QuasiMeasurePreserving.ae_eq_comp\n      (integralProjection_quasiMeasurePreserving H hH) he"
 assert s.count(old) == 1, (str(p), old, s.count(old))
 p.write_text(s.replace(old, new))
+
+# V55: Spell out the singleton set in the active-model ideal span.
+p = pnt / "OAI/NumberTheory/DirichletL/GaussSum/ActiveReindexing.lean"
+s = p.read_text()
+old = "    Ideal.span {freePrimaryPrime (data q m hm rows R F hF hrows v J).movingIdeal (freeConductor q)\n      (activeModelPrimeEquiv q hq m hm rows R F hR hF hrows v e J P).val}="
+new = "    Ideal.span (Set.singleton (freePrimaryPrime (data q m hm rows R F hF hrows v J).movingIdeal\n      (freeConductor q) (activeModelPrimeEquiv q hq m hm rows R F hR hF hrows v e J P).val)) ="
+assert s.count(old) == 1, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
