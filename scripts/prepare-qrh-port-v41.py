@@ -339,3 +339,11 @@ old = "    ((integralCoverMap_quasiMeasurePreserving hJK globalKubotaKernel_le_l
 new = "    (MeasureTheory.QuasiMeasurePreserving.ae_eq_comp\n      (integralCoverMap_quasiMeasurePreserving hJK globalKubotaKernel_le_levelThree) hrep)"
 assert s.count(old) == 1, (str(p), old, s.count(old))
 p.write_text(s.replace(old, new))
+
+# V54: Pass the quotient projection's quasi-measure-preserving proof explicitly.
+p = pnt / "OAI/NumberTheory/DirichletL/Eisenstein/PrimeRecurrence.lean"
+s = p.read_text()
+old = "    have hh:=(integralProjection_quasiMeasurePreserving H hH).ae_eq_comp he"
+new = "    have hh := MeasureTheory.QuasiMeasurePreserving.ae_eq_comp\n      (integralProjection_quasiMeasurePreserving H hH) he"
+assert s.count(old) == 1, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
