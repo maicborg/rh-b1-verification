@@ -331,3 +331,11 @@ new = """    (MeasureTheory.QuasiMeasurePreserving.ae_eq_comp
       (integralCoverMap_quasiMeasurePreserving hJK globalKubotaKernel_le_levelThree) hrep)"""
 assert s.count(old) == 1, (str(p), old, s.count(old))
 p.write_text(s.replace(old, new))
+
+# V53: Apply AE composition to the same integral cover map explicitly.
+p = pnt / "OAI/NumberTheory/DirichletL/Eisenstein/CubeEigenrelation.lean"
+s = p.read_text()
+old = "    ((integralCoverMap_quasiMeasurePreserving hJK globalKubotaKernel_le_levelThree).ae_eq_comp hrep)"
+new = "    (MeasureTheory.QuasiMeasurePreserving.ae_eq_comp\n      (integralCoverMap_quasiMeasurePreserving hJK globalKubotaKernel_le_levelThree) hrep)"
+assert s.count(old) == 1, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
