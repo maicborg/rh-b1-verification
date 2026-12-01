@@ -38,4 +38,5 @@ jobs:
           lake env lean RFH123V2/RationalNormalizer.lean | tee -a budget.log
           lake env lean RFH123V2/ParabolicRatValuation.lean | tee -a budget.log
           lake env lean RFH123V2/LocalOrderNormalizer.lean | tee -a budget.log
+          lake env lean RFH123V2/CollisionCutoff.lean | tee -a budget.log
           if grep -Eq 'sorryAx|declaration uses .sorry.' budget.log; then exit 1; fi
