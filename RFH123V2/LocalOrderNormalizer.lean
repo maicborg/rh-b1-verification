@@ -11,7 +11,7 @@ theorem local_order_normalizer_unit
   have ht : (T : ℚ) ≠ 0 := by exact_mod_cast hT
   have hp : (p : ℚ) ≠ 0 := by exact_mod_cast (Fact.out : p.Prime).ne_zero
   have hv : padicValRat l (p : ℚ) = 0 := by
-    rw [padicValRat.of_nat, padicValNat_primes hne]
+    rw [padicValRat.of_nat, padicValNat_primes hne] <;> norm_num
   rw [padicValRat.div (mul_ne_zero (pow_ne_zero _ (mul_ne_zero (mul_ne_zero hg ht) (pow_ne_zero _ hp))) hg)
     (mul_ne_zero (mul_ne_zero (mul_ne_zero (mul_ne_zero hg (pow_ne_zero _ ht)) (pow_ne_zero _ hp)) (pow_ne_zero _ hg)) (pow_ne_zero _ hp))]
   simp only [padicValRat.mul (pow_ne_zero _ (mul_ne_zero (mul_ne_zero hg ht) (pow_ne_zero _ hp))) hg,
