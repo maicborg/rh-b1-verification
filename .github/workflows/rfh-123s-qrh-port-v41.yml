@@ -1,4 +1,4 @@
-name: RFH | V47 QRH KubotaCharacter API compatibility
+name: RFH | V48 QRH ResidualFourierBounds API compatibility
 on:
   push:
     branches: [assembly/rfh-123-simplified]
@@ -51,8 +51,9 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: port/.lake/build
-          key: qrh-v46-435-Linux-0c1df3cbe1101a7f8b99d70883cd5c3290b4d5df
+          key: qrh-v47-435-Linux-9cb106555dc664d309d54b9ee06a7e0a389b3339
           restore-keys: |
+            qrh-v46-435-Linux-0c1df3cbe1101a7f8b99d70883cd5c3290b4d5df
             qrh-v44-435-Linux-6180522901e052ff46ac66814fddd0d9776ad37f
             qrh-v43-435-Linux-96e4d26767b56ba0fe2f028ecc27b27e7b08138e
             qrh-v42-435-Linux-48c5385de3c6bb053c99c22a2ff29cf6ce535d46
@@ -61,7 +62,6 @@ jobs:
             qrh-v37-435-Linux-df886fd2930dd02d3af157fcbfe9528f67dee9f5
             qrh-v35-435-Linux-220a21c84827fc7bc6ac382bee3cdec7977282e0
             qrh-v34-435-Linux-c4497d3aaf1bb9b67483c0c67233006e2cbe86ab
-            qrh-v33-435-Linux-a468d74b8d588ff5c1d7207d5192c208bb2dc4f1
       - name: Mathlib cache
         working-directory: port
         run: lake exe cache get
@@ -85,6 +85,11 @@ jobs:
         run: |
           set -o pipefail
           lake build +OAI.NumberTheory.DirichletL.Reciprocity.KubotaCharacter 2>&1 | tee "$GITHUB_WORKSPACE/logs/kubota.log"
+      - name: Verify ResidualFourierBounds
+        working-directory: port
+        run: |
+          set -o pipefail
+          lake build +OAI.NumberTheory.DirichletL.Eisenstein.ResidualFourierBounds 2>&1 | tee "$GITHUB_WORKSPACE/logs/residual-fourier.log"
       - name: Build original producer and compact entireL
         working-directory: port
         run: |
@@ -100,9 +105,9 @@ jobs:
         if: always()
         with:
           path: port/.lake/build
-          key: qrh-v47-435-${{ runner.os }}-${{ github.sha }}
+          key: qrh-v48-435-${{ runner.os }}-${{ github.sha }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qrh-port-v47
+          name: qrh-port-v48
           path: logs/

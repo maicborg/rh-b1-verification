@@ -265,3 +265,11 @@ old = "  exact ⟨hcompact.measurable,\n    ((Measure.absolutelyContinuous_of_le
 new = "  exact ⟨MeasureTheory.QuasiMeasurePreserving.measurable hcompact,\n    ((Measure.absolutelyContinuous_of_le_smul (cuspStrip_restrict_le_compact a b ha)).map\n      (measurable_integralOrbitProjection _)).trans\n      (MeasureTheory.QuasiMeasurePreserving.absolutelyContinuous hcompact)⟩"
 assert s.count(old) == 1, (str(p), old, s.count(old))
 p.write_text(s.replace(old, new))
+
+# V48: explicit AE composition after namespace migration.
+p = pnt / "OAI/NumberTheory/DirichletL/Eisenstein/ResidualFourierBounds.lean"
+s = p.read_text()
+old = "  have he := (kernelCuspHeight_quasiMeasurePreserving a b ha).ae_eq_comp"
+new = "  have he := MeasureTheory.QuasiMeasurePreserving.ae_eq_comp\n    (kernelCuspHeight_quasiMeasurePreserving a b ha)"
+assert s.count(old) == 2, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
