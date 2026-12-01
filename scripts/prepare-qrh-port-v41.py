@@ -355,3 +355,11 @@ old = "    Ideal.span {freePrimaryPrime (data q m hm rows R F hF hrows v J).movi
 new = "    Ideal.span (Set.singleton (freePrimaryPrime (data q m hm rows R F hF hrows v J).movingIdeal\n      (freeConductor q) (activeModelPrimeEquiv q hq m hm rows R F hR hF hrows v e J P).val)) ="
 assert s.count(old) == 1, (str(p), old, s.count(old))
 p.write_text(s.replace(old, new))
+
+# V56: Use the singleton notation's constructor and compose the two span equalities.
+p = pnt / "OAI/NumberTheory/DirichletL/GaussSum/ActiveReindexing.lean"
+s = p.read_text()
+old = "    Ideal.span (Set.singleton (freePrimaryPrime (data q m hm rows R F hF hrows v J).movingIdeal\n      (freeConductor q) (activeModelPrimeEquiv q hq m hm rows R F hR hF hrows v e J P).val)) =\n      Sum.elim Subtype.val Subtype.val P := by\n  rw [freePrimaryPrime_span _ _ (data q m hm rows R F hF hrows v J).movingSupported]\n  exact activeModelPrimeEquiv_prime_val q hq m hm rows R F hR hF hrows v e J P"
+new = "    Ideal.span (Singleton.singleton\n      (freePrimaryPrime (data q m hm rows R F hF hrows v J).movingIdeal (freeConductor q)\n        (activeModelPrimeEquiv q hq m hm rows R F hR hF hrows v e J P).val)) =\n      Sum.elim Subtype.val Subtype.val P := by\n  exact (freePrimaryPrime_span _ _ (data q m hm rows R F hF hrows v J).movingSupported\n    (activeModelPrimeEquiv q hq m hm rows R F hR hF hrows v e J P).val).trans\n      (activeModelPrimeEquiv_prime_val q hq m hm rows R F hR hF hrows v e J P)"
+assert s.count(old) == 1, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
