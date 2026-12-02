@@ -379,3 +379,11 @@ old = "(Ideal.span {freePrimaryPrime D.movingIdeal\n        (CanonicalCoefficien
 new = "(Ideal.span (Singleton.singleton (freePrimaryPrime D.movingIdeal\n        (CanonicalCoefficientClass.fixedBaseConductor q*Ideal.span {(72:Eis)}) P.val)) : Ideal Eis).IsMaximal :="
 assert s.count(old) == 1, (str(p), old, s.count(old))
 p.write_text(s.replace(old, new))
+
+# V58: BranchDecoding singleton compatibility.
+p = pnt / "OAI/NumberTheory/DirichletL/RowCompletion/BranchDecoding.lean"
+s = p.read_text()
+old = "(Ideal.span {freePrimaryPrime (data q m hm rows R F hF hrows v J).movingIdeal\n        (CanonicalCoefficientClass.fixedBaseConductor q*Ideal.span {(72:Eis)}) P.val}:Ideal Eis).IsMaximal:="
+new = "(Ideal.span (Singleton.singleton (freePrimaryPrime (data q m hm rows R F hF hrows v J).movingIdeal\n        (CanonicalCoefficientClass.fixedBaseConductor q*Ideal.span {(72:Eis)}) P.val)) : Ideal Eis).IsMaximal :="
+assert s.count(old) == 1, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
