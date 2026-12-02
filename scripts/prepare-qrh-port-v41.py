@@ -489,3 +489,11 @@ old = "Ideal.span {primeRemainder p hp (primaryGenerator I)\n    (supported_prim
 new = "Ideal.span (Singleton.singleton (primeRemainder p hp (primaryGenerator I)\n    (supported_primaryGenerator_ne_zero I hI)))"
 assert s.count(old) == 1, (str(p), old, s.count(old))
 p.write_text(s.replace(old, new))
+
+# V62: SecondSquarefree hcspan singleton compatibility.
+p = pnt / "OAI/NumberTheory/DirichletL/Descent/SecondSquarefree.lean"
+s = p.read_text()
+old = "Ideal.span {(∏ i ∈ x.firstCommon,p i)*jLabel p x.cube.support\n      (fun i => x.cube.leftExponent i+x.cube.rightExponent i) x.cube.leftBit x.cube.rightBit}"
+new = "Ideal.span (Singleton.singleton\n      ((∏ i ∈ x.firstCommon,p i)*jLabel p x.cube.support\n        (fun i => x.cube.leftExponent i+x.cube.rightExponent i) x.cube.leftBit x.cube.rightBit))"
+assert s.count(old) == 1, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))

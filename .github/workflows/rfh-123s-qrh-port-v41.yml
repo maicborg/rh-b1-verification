@@ -1,4 +1,4 @@
-name: RFH | V61 QRH row growth and singleton compatibility
+name: RFH | V62 QRH SecondSquarefree hcspan singleton compatibility
 on:
   push:
     branches: [assembly/rfh-123-simplified]
@@ -51,8 +51,9 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: port/.lake/build
-          key: qrh-v60-435-Linux-db823ecebf94178ea4a037273fea3c62048ee2ee
+          key: qrh-v61-435-Linux-0c39e0ff17e05630f471c4d3d7ffa80c32032e4d
           restore-keys: |
+            qrh-v60-435-Linux-db823ecebf94178ea4a037273fea3c62048ee2ee
             qrh-v59-435-Linux-ab03e0d22986be3df2fffb0fea07776432906d27
             qrh-v58-435-Linux-d55ffcb4f0de0c9fd6acc24f544a933a2e43c36c
             qrh-v57-435-Linux-43b56459f634356e553d4ce3a4dc2e0594643986
@@ -61,7 +62,6 @@ jobs:
             qrh-v54-435-Linux-ceb472f9a83535cc6dd5198e39abe3b7e0ac19b5
             qrh-v53-435-Linux-75cc6fae8516c168858389a8724c02affe016d20
             qrh-v52-435-Linux-2e2bdccaf6cdf11c340aad15374d4d90250c7115
-            qrh-v51-435-Linux-9c967e80732f723fb37440bc374ce7f52b836811
       - name: Mathlib cache
         working-directory: port
         run: lake exe cache get
@@ -145,6 +145,11 @@ jobs:
         run: |
           set -o pipefail
           lake build +OAI.NumberTheory.DirichletL.PrimeRows.ZGrowth +OAI.NumberTheory.DirichletL.PrimeRows.FirstJoint +OAI.NumberTheory.DirichletL.Moments.CommonAllocationSum +OAI.NumberTheory.DirichletL.Descent.SecondCanonicalChild 2>&1 | tee "$GITHUB_WORKSPACE/logs/v60-port-corrections.log"
+      - name: Verify V62 port corrections
+        working-directory: port
+        run: |
+          set -o pipefail
+          lake build +OAI.NumberTheory.DirichletL.Descent.SecondSquarefree 2>&1 | tee "$GITHUB_WORKSPACE/logs/v62-port-corrections.log"
       - name: Verify V61 port corrections
         working-directory: port
         run: |
@@ -165,9 +170,9 @@ jobs:
         if: always()
         with:
           path: port/.lake/build
-          key: qrh-v61-435-${{ runner.os }}-${{ github.sha }}
+          key: qrh-v62-435-${{ runner.os }}-${{ github.sha }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qrh-port-v61
+          name: qrh-port-v62
           path: logs/
