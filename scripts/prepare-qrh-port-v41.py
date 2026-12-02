@@ -582,3 +582,15 @@ old = "Ideal.span {jLabel p x.cube.support\n    (fun i=>x.cube.leftExponent i+x.
 new = "Ideal.span (Singleton.singleton (jLabel p x.cube.support\n    (fun i=>x.cube.leftExponent i+x.cube.rightExponent i) x.cube.leftBit x.cube.rightBit))"
 assert s.count(old) == 1, (str(p), old, s.count(old))
 p.write_text(s.replace(old, new))
+
+# V68: InverseMarkedReferenceFiberEnergy explicit nonnegativity.
+p = pnt / "OAI/NumberTheory/DirichletL/Dictionary/InverseMarkedReferenceFiberEnergy.lean"
+s = p.read_text()
+old = "  refine ⟨Ctotal,max (U₀ false) (U₀ true),by dsimp [Ctotal];positivity,\n    lt_max_of_lt_left (hU₀ false),?_⟩"
+new = "  have hcard : 0 ≤ (Tbad.card : ℝ) := Nat.cast_nonneg _\n  have hCtotal : 0 < Ctotal := by\n    dsimp only [Ctotal]\n    exact mul_pos (pow_pos (add_pos_of_nonneg_of_pos hcard zero_lt_one) 2) hCsum\n  refine ⟨Ctotal,max (U₀ false) (U₀ true),hCtotal,\n    lt_max_of_lt_left (hU₀ false),?_⟩"
+assert s.count(old) == 1, (str(p), old, s.count(old))
+s = s.replace(old, new)
+old = "      dsimp [Ctotal]\n      gcongr\n      nlinarith [show 0≤(Tbad.card:ℝ) by positivity]"
+new = "      dsimp only [Ctotal]\n      have hcard_sq : (Tbad.card : ℝ)^2 ≤ ((Tbad.card : ℝ)+1)^2 :=\n        pow_le_pow_left₀ hcard (le_add_of_nonneg_right zero_le_one) 2\n      have hU_pow : 0 ≤ U^(1+εm) := Real.rpow_nonneg (by linarith [hUone]) _\n      exact mul_le_mul_of_nonneg_right\n        (mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right hcard_sq hCsum.le) hU_pow)\n        (sq_nonneg _)"
+assert s.count(old) == 1, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
