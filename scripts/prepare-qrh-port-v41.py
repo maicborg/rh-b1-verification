@@ -574,3 +574,11 @@ old = "Ideal.span {b0Label p x.cube.support\n    (fun i => x.cube.leftExponent i
 new = "Ideal.span (Singleton.singleton (b0Label p x.cube.support\n    (fun i => x.cube.leftExponent i+x.cube.rightExponent i) x.cube.leftBit x.cube.rightBit))"
 assert s.count(old) == 1, (str(p), old, s.count(old))
 p.write_text(s.replace(old, new))
+
+# V67: CanonicalChildSupport singleton compatibility.
+p = pnt / "OAI/NumberTheory/DirichletL/Descent/CanonicalChildSupport.lean"
+s = p.read_text()
+old = "Ideal.span {jLabel p x.cube.support\n    (fun i=>x.cube.leftExponent i+x.cube.rightExponent i) x.cube.leftBit x.cube.rightBit}"
+new = "Ideal.span (Singleton.singleton (jLabel p x.cube.support\n    (fun i=>x.cube.leftExponent i+x.cube.rightExponent i) x.cube.leftBit x.cube.rightBit))"
+assert s.count(old) == 1, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
