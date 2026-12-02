@@ -497,3 +497,26 @@ old = "Ideal.span {(∏ i ∈ x.firstCommon,p i)*jLabel p x.cube.support\n      
 new = "Ideal.span (Singleton.singleton\n      ((∏ i ∈ x.firstCommon,p i)*jLabel p x.cube.support\n        (fun i => x.cube.leftExponent i+x.cube.rightExponent i) x.cube.leftBit x.cube.rightBit))"
 assert s.count(old) == 1, (str(p), old, s.count(old))
 p.write_text(s.replace(old, new))
+
+# V63: FirstMixedRightTransport and SecondPuncture singleton compatibility.
+p = pnt / "OAI/NumberTheory/DirichletL/Moments/FirstMixedRightTransport.lean"
+s = p.read_text()
+old = "Ideal.span {primeSubsetGenerator (fun P : CommonIndex D C=>P.val)\n      (swapSubset C D E)*activeConductor D C}"
+new = "Ideal.span (Singleton.singleton (primeSubsetGenerator (fun P : CommonIndex D C=>P.val)\n      (swapSubset C D E)*activeConductor D C))"
+assert s.count(old) == 1, (str(p), old, s.count(old))
+s = s.replace(old, new)
+old = "Ideal.span {primeSubsetGenerator (fun P : CommonIndex D C=>P.val)\n        (swapSubset C D E)*activeConductor D C}"
+new = "Ideal.span (Singleton.singleton (primeSubsetGenerator (fun P : CommonIndex D C=>P.val)\n        (swapSubset C D E)*activeConductor D C))"
+assert s.count(old) == 1, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
+
+p = pnt / "OAI/NumberTheory/DirichletL/Descent/SecondPuncture.lean"
+s = p.read_text()
+old = "Ideal.span {b0Label p x.cube.support\n    (fun i => x.cube.leftExponent i+x.cube.rightExponent i) x.cube.leftBit x.cube.rightBit}"
+new = "Ideal.span (Singleton.singleton (b0Label p x.cube.support\n    (fun i => x.cube.leftExponent i+x.cube.rightExponent i) x.cube.leftBit x.cube.rightBit))"
+assert s.count(old) == 1, (str(p), old, s.count(old))
+s = s.replace(old, new)
+old = "Ideal.span {b0Label p x.cube.support (fun i => x.cube.leftExponent i+x.cube.rightExponent i)\n        x.cube.leftBit x.cube.rightBit}"
+new = "Ideal.span (Singleton.singleton (b0Label p x.cube.support (fun i => x.cube.leftExponent i+x.cube.rightExponent i)\n        x.cube.leftBit x.cube.rightBit))"
+assert s.count(old) == 1, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
