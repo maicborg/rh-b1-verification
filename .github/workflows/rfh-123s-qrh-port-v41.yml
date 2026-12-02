@@ -1,4 +1,4 @@
-name: RFH | V59 QRH port four blocked modules
+name: RFH | V60 QRH compatibility for ZGrowth FirstJoint CommonAllocationSum and SecondCanonicalChild
 on:
   push:
     branches: [assembly/rfh-123-simplified]
@@ -51,8 +51,9 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: port/.lake/build
-          key: qrh-v58-435-Linux-d55ffcb4f0de0c9fd6acc24f544a933a2e43c36c
+          key: qrh-v59-435-Linux-ab03e0d22986be3df2fffb0fea07776432906d27
           restore-keys: |
+            qrh-v58-435-Linux-d55ffcb4f0de0c9fd6acc24f544a933a2e43c36c
             qrh-v57-435-Linux-43b56459f634356e553d4ce3a4dc2e0594643986
             qrh-v56-435-Linux-6d8b06625cbca7c85413d42baf8c785ed03c8d87
             qrh-v55-435-Linux-b70ba139c2602c43e368ef21922e717a166364d4
@@ -61,7 +62,6 @@ jobs:
             qrh-v52-435-Linux-2e2bdccaf6cdf11c340aad15374d4d90250c7115
             qrh-v51-435-Linux-9c967e80732f723fb37440bc374ce7f52b836811
             qrh-v50-435-Linux-cf0671ae1eca5f3a51ca91c350281da835b7f539
-            qrh-v49-435-Linux-7dff7fd27450d0c2545deccd1b66912ab02bdf6b
       - name: Mathlib cache
         working-directory: port
         run: lake exe cache get
@@ -140,6 +140,11 @@ jobs:
         run: |
           set -o pipefail
           lake build +OAI.NumberTheory.DirichletL.Moments.FirstSectors +OAI.NumberTheory.DirichletL.Descent.ActualSecondEnergy +OAI.NumberTheory.DirichletL.Reflection.SectorData +OAI.NumberTheory.DirichletL.PrimeRows.FirstWGrowth 2>&1 | tee "$GITHUB_WORKSPACE/logs/v59-port-corrections.log"
+      - name: Verify V60 port corrections
+        working-directory: port
+        run: |
+          set -o pipefail
+          lake build +OAI.NumberTheory.DirichletL.PrimeRows.ZGrowth +OAI.NumberTheory.DirichletL.PrimeRows.FirstJoint +OAI.NumberTheory.DirichletL.Moments.CommonAllocationSum +OAI.NumberTheory.DirichletL.Descent.SecondCanonicalChild 2>&1 | tee "$GITHUB_WORKSPACE/logs/v60-port-corrections.log"
       - name: Build original producer and compact entireL
         working-directory: port
         run: |
@@ -155,9 +160,9 @@ jobs:
         if: always()
         with:
           path: port/.lake/build
-          key: qrh-v59-435-${{ runner.os }}-${{ github.sha }}
+          key: qrh-v60-435-${{ runner.os }}-${{ github.sha }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qrh-port-v59
+          name: qrh-port-v60
           path: logs/

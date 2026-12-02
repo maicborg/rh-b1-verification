@@ -420,3 +420,36 @@ old = "  have hC : 0≤C := by dsimp [C,L,N];positivity"
 new = "  have hC : 0 ≤ C := by\n    dsimp only [C]\n    have hL : 0 ≤ L := by dsimp [L]; positivity\n    have hN : 0 ≤ N := by dsimp [N]; positivity\n    have hCh' : 0 ≤ Ch := by linarith\n    exact mul_nonneg (mul_nonneg (mul_nonneg hL hCn.le) (mul_nonneg hCh' hN)) hprod"
 assert s.count(old) == 1, (str(p), old, s.count(old))
 p.write_text(s.replace(old, new))
+
+# V60: compatibility for ZGrowth FirstJoint CommonAllocationSum and SecondCanonicalChild.
+p = pnt / "OAI/NumberTheory/DirichletL/PrimeRows/ZGrowth.lean"
+s = p.read_text()
+old = "  refine ⟨L*(Ch*N)*(∏P:T,A P),by dsimp [N];positivity,?_⟩"
+new = "  have hN : 0 ≤ N := by dsimp [N]; positivity\n  have hCh' : 0 ≤ Ch := by linarith\n  refine ⟨L*(Ch*N)*(∏P:T,A P), mul_nonneg (mul_nonneg hL (mul_nonneg hCh' hN)) hprod, ?_⟩"
+assert s.count(old) == 1, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
+
+p = pnt / "OAI/NumberTheory/DirichletL/PrimeRows/FirstJoint.lean"
+s = p.read_text()
+old = "  refine ⟨L*L*Cn*(Ch*N)*(∏P:T,A P),by dsimp [N];positivity,?_⟩"
+new = "  have hN : 0 ≤ N := by dsimp [N]; positivity\n  have hCh' : 0 ≤ Ch := by linarith\n  refine ⟨L*L*Cn*(Ch*N)*(∏P:T,A P), ?_, ?_⟩\n  · exact mul_nonneg (mul_nonneg (mul_nonneg (mul_nonneg hL hL) hCn.le)\n      (mul_nonneg hCh' hN)) hprod"
+assert s.count(old) == 1, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
+
+p = pnt / "OAI/NumberTheory/DirichletL/Moments/CommonAllocationSum.lean"
+s = p.read_text()
+old = "  congr 1\n  ext v\n  simp only [sourceFiber,Finset.mem_filter,funext_iff]"
+new = "  congr 1"
+assert s.count(old) == 1, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
+
+p = pnt / "OAI/NumberTheory/DirichletL/Descent/SecondCanonicalChild.lean"
+s = p.read_text()
+old = "Ideal.span {b0Label p x.cube.support\n      (fun i => x.cube.leftExponent i+x.cube.rightExponent i) x.cube.leftBit x.cube.rightBit}"
+new = "Ideal.span (Singleton.singleton (b0Label p x.cube.support\n      (fun i => x.cube.leftExponent i+x.cube.rightExponent i) x.cube.leftBit x.cube.rightBit))"
+assert s.count(old) == 1, (str(p), old, s.count(old))
+s = s.replace(old, new)
+old = "Ideal.span {jLabel p x.cube.support\n      (fun i => x.cube.leftExponent i+x.cube.rightExponent i) x.cube.leftBit x.cube.rightBit}"
+new = "Ideal.span (Singleton.singleton (jLabel p x.cube.support\n      (fun i => x.cube.leftExponent i+x.cube.rightExponent i) x.cube.leftBit x.cube.rightBit))"
+assert s.count(old) == 1, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
