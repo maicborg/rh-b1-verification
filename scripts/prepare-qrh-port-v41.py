@@ -387,3 +387,36 @@ old = "(Ideal.span {freePrimaryPrime (data q m hm rows R F hF hrows v J).movingI
 new = "(Ideal.span (Singleton.singleton (freePrimaryPrime (data q m hm rows R F hF hrows v J).movingIdeal\n        (CanonicalCoefficientClass.fixedBaseConductor q*Ideal.span {(72:Eis)}) P.val)) : Ideal Eis).IsMaximal :="
 assert s.count(old) == 1, (str(p), old, s.count(old))
 p.write_text(s.replace(old, new))
+
+# V59: port four blocked modules.
+p = pnt / "OAI/NumberTheory/DirichletL/Moments/FirstSectors.lean"
+s = p.read_text()
+old = "    congr 1\n    ext q\n    simp only [pairSector,Finset.mem_filter,Prod.mk.injEq]\n  · exact (Finset.sum_product"
+new = "    congr 1\n  · exact (Finset.sum_product"
+assert s.count(old) == 1, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
+
+p = pnt / "OAI/NumberTheory/DirichletL/Descent/ActualSecondEnergy.lean"
+s = p.read_text()
+old = "Ideal.span {jLabel p x.cube.support\n      (fun i => x.cube.leftExponent i+x.cube.rightExponent i) x.cube.leftBit x.cube.rightBit}"
+new = "Ideal.span (Singleton.singleton (jLabel p x.cube.support\n      (fun i => x.cube.leftExponent i+x.cube.rightExponent i) x.cube.leftBit x.cube.rightBit))"
+assert s.count(old) == 1, (str(p), old, s.count(old))
+s = s.replace(old, new)
+old = "Ideal.span {b0Label p x.cube.support\n      (fun i => x.cube.leftExponent i+x.cube.rightExponent i) x.cube.leftBit x.cube.rightBit}"
+new = "Ideal.span (Singleton.singleton (b0Label p x.cube.support\n      (fun i => x.cube.leftExponent i+x.cube.rightExponent i) x.cube.leftBit x.cube.rightBit))"
+assert s.count(old) == 1, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
+
+p = pnt / "OAI/NumberTheory/DirichletL/Reflection/SectorData.lean"
+s = p.read_text()
+old = "hxy (ULift.ext x y h)"
+new = "hxy (ULift.ext h)"
+assert s.count(old) == 1, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
+
+p = pnt / "OAI/NumberTheory/DirichletL/PrimeRows/FirstWGrowth.lean"
+s = p.read_text()
+old = "  have hC : 0≤C := by dsimp [C,L,N];positivity"
+new = "  have hC : 0 ≤ C := by\n    dsimp only [C]\n    have hL : 0 ≤ L := by dsimp [L]; positivity\n    have hN : 0 ≤ N := by dsimp [N]; positivity\n    have hCh' : 0 ≤ Ch := by linarith\n    exact mul_nonneg (mul_nonneg (mul_nonneg hL hCn.le) (mul_nonneg hCh' hN)) hprod"
+assert s.count(old) == 1, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
