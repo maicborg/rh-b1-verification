@@ -51,8 +51,9 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: port/.lake/build
-          key: qrh-v68-435-Linux-4f7c2b9ab6fe9db3acf2f05c564e876c72e496eb
+          key: qrh-v68-435-Linux-52a5b601de62cb5d41a8e50a6c6c21ed5a018bed
           restore-keys: |
+            qrh-v68-435-Linux-4f7c2b9ab6fe9db3acf2f05c564e876c72e496eb
             qrh-v67-435-Linux-d36e9879d48863583cf7786ada30a42c86f3083b
             qrh-v66-435-Linux-df85c2a7b1915f7d65b5c81ed88105f994bb9c4d
             qrh-v65-435-Linux-a62cba84a508a95e4be1fccd556f2aeb4081b117

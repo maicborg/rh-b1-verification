@@ -121,7 +121,7 @@ theorem centeredKernel_horizontal_bound (g : ℂ → ℂ) (a t D : ℝ)
     intro he
     have him := congrArg Complex.im he
     simp [Complex.add_im, Complex.mul_im] at him
-    simp [him] at ht
+    norm_num [him] at ht
   have hden : (1:ℝ)^2/4*(1+|t|)^2 ≤
       ‖((a:ℂ)+(t:ℂ)*I)*((a:ℂ)+(t:ℂ)*I-1)‖ := by
     simpa only [one_pow] using horizontal_denominator a t ht
