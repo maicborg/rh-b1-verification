@@ -110,7 +110,8 @@ theorem centeredKernel_exp_vertical_shift (g : ℂ → ℂ) (a b v D : ℝ)
         (hf _ (hmem x t hx)).continuousAt
       have hinner : ContinuousAt (fun u : ℝ ↦ (x : ℂ)+(u : ℂ)*I) t :=
         hcurve.continuousAt
-      exact houter.comp' hinner
+      exact ContinuousAt.comp' (f := fun u : ℝ ↦ (x : ℂ)+(u : ℂ)*I)
+        (g := f) (x := t) houter hinner
     have hi := hK.norm.const_mul (Real.exp ((x-1)*v))
     exact hi.mono' hc.aestronglyMeasurable (Eventually.of_forall fun t ↦ (hnorm x t).le)
   apply poleFree_vertical_shift_of_height_bound (C := 4*D*Real.exp ((b-1)*v)) hd

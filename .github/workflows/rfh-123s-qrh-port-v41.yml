@@ -6,6 +6,7 @@ on:
       - 'RFH123S/QRHPortAudit.lean'
       - 'scripts/prepare-qrh-port-v41.py'
       - '.github/workflows/rfh-123s-qrh-port-v41.yml'
+      - 'RFH123S/PrimeErrorContour.lean'
   workflow_dispatch:
 permissions:
   contents: read
