@@ -64,7 +64,7 @@ private theorem integral_relation (w : ι → V) (S : Finset ι)
       _ = 0 := by rw [ha, smul_zero]
 
 /-- A determinant-one row operation leaves a field-independent family of nonzero rows. -/
-private theorem independent_row_compression [Fintype ι] (family : ι → V) :
+private theorem independent_row_compression [Fintype ι] [DecidableEq ι] (family : ι → V) :
     ∃ S : Finset ι, ∃ A : Matrix ι ι v.valuationSubring,
       A.det = 1 ∧ (∀ i ∉ S, rowCombination family A i = 0) ∧
         LinearIndepOn K (rowCombination family A) (S : Set ι) := by
@@ -116,8 +116,8 @@ theorem scalar_index_dvd [Module.Finite K V] (M : Submodule v.valuationSubring V
         ext i
         simp
       rw [hfilter, Finset.prod_const]
-    rw [Matrix.det_mul, Matrix.det_diagonal, hA, mul_one, hprod]
-    exact pow_dvd_pow a hcard
+    simpa only [Matrix.det_mul, Matrix.det_diagonal, hA, mul_one, hprod] using
+      (pow_dvd_pow a hcard)
   · intro i
     simp only [Matrix.diagonal_mul, mul_smul, ← Finset.smul_sum]
     change scale i • rowCombination family A i ∈ a • M
