@@ -3,7 +3,14 @@ on:
   push:
     branches: [assembly/rfh-123-simplified]
     paths:
+      - 'RFH123S/PrimeErrorAssembly.lean'
       - 'RFH123S/PrimeErrorCentered.lean'
+      - 'RFH123S/PrimeErrorContour.lean'
+      - 'RFH123S/PrimeErrorEnvelope.lean'
+      - 'RFH123S/PrimeErrorFourier.lean'
+      - 'RFH123S/PrimeErrorMean.lean'
+      - 'RFH123S/PrimeErrorStrip.lean'
+      - 'RFH123S/ConditionalErrorFromQRH.lean'
       - 'RFH123S/PrimeErrorQuantitative.lean'
       - 'RFH123S/QRHGrowth.lean'
       - 'RFH123S/QRHLogBound.lean'
@@ -37,6 +44,10 @@ jobs:
             target: New.Endgame.PrimeError
           - module: UniformErrorSeal
             target: New.Endgame.LongForms
+          - module: PrimeErrorAssembly
+            target: New.Endgame.LongForms
+          - module: ConditionalErrorFromQRH
+            target: New.Endgame.LongForms
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -58,13 +69,44 @@ jobs:
       - name: Build preterminal imports only
         working-directory: upstream/grh-compact
         run: |
-          if [[ "${{ matrix.module }}" == "UniformErrorSeal" ]]; then
-            lake build +Statements +New.Endgame.LongForms +New.Data.DataExist +New.Endgame.OneSidedCriterion
+          if [[ "${{ matrix.target }}" == "New.Endgame.LongForms" ]]; then
+            lake build +Statements +New.Endgame.LongForms +New.Data.DataExist +New.Endgame.OneSidedCriterion +New.Endgame.PrimeError
           else
             lake build "+${{ matrix.target }}"
           fi
       - name: Compile exact dependency closure and audit axioms
         run: bash scripts/check-primeerror-v29.sh upstream/grh-compact "${{ matrix.module }}"
+      - name: Audit the named analytic producers
+        if: matrix.module == 'PrimeErrorAssembly'
+        run: |
+          set -o pipefail
+          python3 - <<'PY' | tee logs/producer-axioms.log
+          from pathlib import Path
+          import re
+
+          expected = {
+              "PrimeErrorFourier": "inverse_fourier_of_angular_spectrum",
+              "PrimeErrorCentered": "dampedCenteredError_inverse_at_three",
+              "PrimeErrorContour": "centeredKernel_exp_vertical_shift",
+              "PrimeErrorMean": "analyticOnNhd_centeredKernel_logDerivMean_of_qrh",
+              "PrimeErrorStrip": "logDerivMean_qrh_strip_data",
+              "PrimeErrorAssembly": "uniformPrimeError_of_qrh",
+          }
+          allowed = {"propext", "Classical.choice", "Quot.sound"}
+          for module, lemma in expected.items():
+              log = Path("logs", f"{module}.log").read_text()
+              pattern = re.compile(
+                  rf"^'RFH123S\.{re.escape(lemma)}' "
+                  r"(?:depends on axioms: \[([^\]]*)\]|does not depend on any axioms)[ \t]*$",
+                  re.MULTILINE,
+              )
+              reports = pattern.findall(log)
+              assert len(reports) == 1, (module, lemma, reports)
+              dependencies = {item.strip() for item in reports[0].split(",") if item.strip()}
+              assert dependencies <= allowed, (lemma, sorted(dependencies - allowed))
+              print(lemma, sorted(dependencies))
+          print("PRODUCER AXIOM AUDIT PASS", len(expected))
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:

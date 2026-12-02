@@ -45,6 +45,23 @@ lemma vertical_denominator (a t c : ℝ) (hc : 0 < c) (hc1 : c ≤ 1)
   have hh := mul_le_mul_of_nonneg_left hshape (show 0 ≤ c^2/4 by positivity)
   nlinarith
 
+/-- Far enough up or down the strip, the height controls both factors
+uniformly in the real coordinate, even when it equals 0 or 1. -/
+theorem horizontal_denominator (a t : ℝ) (ht : 1 ≤ |t|) :
+    1/4*(1+|t|)^2 ≤ ‖((a:ℂ)+(t:ℂ)*I)*((a:ℂ)+(t:ℂ)*I-1)‖ := by
+  let s : ℂ := (a:ℂ)+(t:ℂ)*I
+  have htA : |t| ≤ ‖s‖ := by
+    simpa [s, Complex.add_im, Complex.mul_im] using Complex.abs_im_le_norm s
+  have htB : |t| ≤ ‖s-1‖ := by
+    simpa [s, Complex.sub_im, Complex.add_im, Complex.mul_im] using Complex.abs_im_le_norm (s-1)
+  have hprod := mul_le_mul htA htB (abs_nonneg t) (norm_nonneg s)
+  have hsum : 1 + |t| ≤ 2 * |t| := by linarith
+  have hsq := mul_le_mul hsum hsum (by positivity : 0 ≤ 1 + |t|)
+    (by positivity : 0 ≤ 2 * |t|)
+  change _ ≤ ‖s*(s-1)‖
+  rw [norm_mul]
+  nlinarith only [hprod, hsq]
+
 /-- Fixed, integrable envelope, independent of modulus and character. -/
 def heightEnvelope (t : ℝ) : ℝ := (1+|t|)^(-(3/2:ℝ))
 
@@ -52,6 +69,29 @@ theorem integrable_heightEnvelope : Integrable heightEnvelope := by
   have h := integrable_one_add_norm (E:=ℝ) (μ:=volume) (r:=3/2) (by simp; norm_num)
   unfold heightEnvelope
   simpa only [Real.norm_eq_abs] using h
+
+private theorem centeredKernel_bound_of_denominator (g : ℂ → ℂ) (a t c D : ℝ)
+    (hc : 0 < c) (hs : (a:ℂ)+(t:ℂ)*I ≠ 1) (hD : 0 ≤ D)
+    (hden : c^2/4*(1+|t|)^2 ≤ ‖((a:ℂ)+(t:ℂ)*I)*((a:ℂ)+(t:ℂ)*I-1)‖)
+    (hnum : ‖g ((a:ℂ)+(t:ℂ)*I)-g 1‖ ≤ D*(1+|t|)^(1/2:ℝ)) :
+    ‖centeredKernel g ((a:ℂ)+(t:ℂ)*I)‖ ≤ (4*D/c^2)*heightEnvelope t := by
+  let s : ℂ := (a:ℂ)+(t:ℂ)*I
+  have hdenpos : 0 < c^2/4*(1+|t|)^2 := by positivity
+  rw [centeredKernel_eq _ hs,norm_div]
+  calc
+    _ ≤ (D*(1+|t|)^(1/2:ℝ))/(c^2/4*(1+|t|)^2) :=
+      calc
+        _ ≤ (D*(1+|t|)^(1/2:ℝ)) / ‖s*(s-1)‖ :=
+          div_le_div_of_nonneg_right hnum (norm_nonneg _)
+        _ ≤ _ := div_le_div_of_nonneg_left (by positivity) hdenpos hden
+    _ = _ := by
+      unfold heightEnvelope
+      have hp : 0 < 1+|t| := by positivity
+      have he : (1+|t|)^(1/2:ℝ) = (1+|t|)^(-(3/2:ℝ))*(1+|t|)^2 := by
+        rw [← Real.rpow_natCast (1+|t|) 2, ← Real.rpow_add hp]
+        norm_num
+      rw [he]
+      field_simp [hc.ne',hp.ne'] <;> ring
 
 /-- A square-root growth bound for the numerator of the exact centered
 kernel implies an integrable vertical majorant. -/
@@ -68,23 +108,25 @@ theorem centeredKernel_vertical_bound (g : ℂ → ℂ) (a c D : ℝ)
     rw [hr] at ha1
     norm_num at ha1
     linarith
-  have hden := vertical_denominator a t c hc hc1 ha ha1
-  have hdenpos : 0 < c^2/4*(1+|t|)^2 := by positivity
-  rw [centeredKernel_eq _ hs,norm_div]
-  calc
-    _ ≤ (D*(1+|t|)^(1/2:ℝ))/(c^2/4*(1+|t|)^2) :=
-      calc
-        _ ≤ (D*(1+|t|)^(1/2:ℝ)) / ‖s*(s-1)‖ :=
-          div_le_div_of_nonneg_right (hnum t) (norm_nonneg _)
-        _ ≤ _ := div_le_div_of_nonneg_left (by positivity) hdenpos hden
-    _ = _ := by
-      unfold heightEnvelope
-      have hp : 0 < 1+|t| := by positivity
-      have he : (1+|t|)^(1/2:ℝ) = (1+|t|)^(-(3/2:ℝ))*(1+|t|)^2 := by
-        rw [← Real.rpow_natCast (1+|t|) 2, ← Real.rpow_add hp]
-        norm_num
-      rw [he]
-      field_simp [hc.ne',hp.ne'] <;> ring
+  exact centeredKernel_bound_of_denominator g a t c D hc hs hD
+    (vertical_denominator a t c hc hc1 ha ha1) (hnum t)
+
+/-- The same envelope applies on horizontal contour segments beyond height 1,
+uniformly in their real coordinates. -/
+theorem centeredKernel_horizontal_bound (g : ℂ → ℂ) (a t D : ℝ)
+    (ht : 1 ≤ |t|) (hD : 0 ≤ D)
+    (hnum : ‖g ((a:ℂ)+(t:ℂ)*I)-g 1‖ ≤ D*(1+|t|)^(1/2:ℝ)) :
+    ‖centeredKernel g ((a:ℂ)+(t:ℂ)*I)‖ ≤ (4*D)*heightEnvelope t := by
+  have hs : (a:ℂ)+(t:ℂ)*I ≠ 1 := by
+    intro he
+    have him := congrArg Complex.im he
+    simp [Complex.add_im, Complex.mul_im] at him
+    simp [him] at ht
+  have hden : (1:ℝ)^2/4*(1+|t|)^2 ≤
+      ‖((a:ℂ)+(t:ℂ)*I)*((a:ℂ)+(t:ℂ)*I-1)‖ := by
+    simpa only [one_pow] using horizontal_denominator a t ht
+  simpa only [one_pow, div_one] using
+    centeredKernel_bound_of_denominator g a t 1 D (by norm_num) hs hD hden hnum
 
 /-- The uniform L1 estimate is now a standard domination theorem. -/
 theorem centeredKernel_vertical_L1 (g : ℂ → ℂ) (a C : ℝ) (hC : 0 ≤ C)
@@ -102,8 +144,10 @@ theorem centeredKernel_vertical_L1 (g : ℂ → ℂ) (a C : ℝ) (hC : 0 ≤ C)
 #print axioms log_le_two_rpow_half
 #print axioms log_height_envelope
 #print axioms vertical_denominator
+#print axioms horizontal_denominator
 #print axioms integrable_heightEnvelope
 #print axioms centeredKernel_vertical_bound
+#print axioms centeredKernel_horizontal_bound
 #print axioms centeredKernel_vertical_L1
 end
 end RFH123S

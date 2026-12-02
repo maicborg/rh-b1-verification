@@ -51,8 +51,9 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: port/.lake/build
-          key: qrh-v67-435-Linux-d36e9879d48863583cf7786ada30a42c86f3083b
+          key: qrh-v68-435-Linux-4f7c2b9ab6fe9db3acf2f05c564e876c72e496eb
           restore-keys: |
+            qrh-v67-435-Linux-d36e9879d48863583cf7786ada30a42c86f3083b
             qrh-v66-435-Linux-df85c2a7b1915f7d65b5c81ed88105f994bb9c4d
             qrh-v65-435-Linux-a62cba84a508a95e4be1fccd556f2aeb4081b117
             qrh-v64-435-Linux-791b8b5ab132c3118d57f0ee2b8a58fefdc1406b
@@ -61,7 +62,6 @@ jobs:
             qrh-v61-435-Linux-0c39e0ff17e05630f471c4d3d7ffa80c32032e4d
             qrh-v60-435-Linux-db823ecebf94178ea4a037273fea3c62048ee2ee
             qrh-v59-435-Linux-ab03e0d22986be3df2fffb0fea07776432906d27
-            qrh-v58-435-Linux-d55ffcb4f0de0c9fd6acc24f544a933a2e43c36c
       - name: Mathlib cache
         working-directory: port
         run: lake exe cache get

@@ -27,5 +27,9 @@ theorem entireL_ne_zero_qrh_v33 {q : ℕ} [NeZero q]
       q (NeZero.ne q) χ s hs (by simp [hc])
     simpa [entireL, hc] using h
 
+-- Ascribe the exact interface consumed by the analytic producers.
+#check (@entireL_ne_zero_qrh_v33 :
+  ∀ {q : ℕ} [NeZero q] (χ : DirichletCharacter ℂ q) (s : ℂ),
+    (7/8 : ℝ) < s.re → entireL χ s ≠ 0)
 #print axioms entireL_ne_zero_qrh_v33
 end RFH123S

@@ -1,7 +1,10 @@
 import RFH123S.PrimeErrorLaplace
 import RFH123S.PrimeErrorKernel
+import RFH123S.PrimeErrorFourier
+import Mathlib.Analysis.Fourier.FourierTransform
 
 open Complex MeasureTheory Set Filter
+open scoped FourierTransform
 namespace RFH123S
 noncomputable section
 variable {d M : ℕ} [Fact d.Prime] [NeZero M]
@@ -17,6 +20,16 @@ lemma centeredError_zero : centeredError d M 0 = 0 := by
 lemma centeredError_nonneg_arg {v : ℝ} (hv : 0 ≤ v) :
     centeredError d M v = primeError d M (Real.exp v) +
       (logDerivMean d M 1).re * Real.exp (-v) := by simp [centeredError,hv]
+
+private theorem centeredError_exp_split (s : ℂ) (v : ℝ) (hv : 0 ≤ v) :
+    (centeredError d M v : ℂ) * Complex.exp ((1 - s) * (v : ℂ)) =
+      (primeError d M (Real.exp v) : ℂ) * Complex.exp ((1 - s) * (v : ℂ)) +
+      ((logDerivMean d M 1).re : ℂ) * Complex.exp (-s * (v : ℂ)) := by
+  rw [centeredError_nonneg_arg hv, ofReal_add, ofReal_mul, ofReal_exp, add_mul, mul_assoc,
+    ← Complex.exp_add]
+  congr 3
+  push_cast
+  ring
 
 /-- Exact transform of the actual centered remainder, not an arbitrary witness. -/
 theorem centeredError_laplace (hd : d % 8 = 7) (hc : M.Coprime d)
@@ -41,11 +54,7 @@ theorem centeredError_laplace (hd : d % 8 = 7) (hc : M.Coprime d)
       (centeredError d M v : ℂ) * Complex.exp ((1-s)*(v:ℂ)) =
       (primeError d M (Real.exp v):ℂ)*Complex.exp ((1-s)*(v:ℂ)) +
       (k:ℂ)*Complex.exp (-s*(v:ℂ)) := by
-    rw [centeredError_nonneg_arg hv.le,ofReal_add,ofReal_mul,ofReal_exp,add_mul,mul_assoc,
-      ← Complex.exp_add]
-    congr 3
-    push_cast
-    ring
+    exact centeredError_exp_split s v hv.le
   rw [setIntegral_congr_fun measurableSet_Ioi he, integral_add hI (hE.const_mul _),
     integral_const_mul,hInt,← hL,centeredKernel_eq _ hs1,hr]
   convert (centered_transform_algebra (logDerivMean d M s) (k:ℂ) s hs0 hs1).symm using 1 <;> simp [k] <;> ring
@@ -97,9 +106,102 @@ theorem centeredError_continuous : Continuous (centeredError d M) := by
         simpa [Real.dist_eq,primeError_at_one] using h hx
       · simp [centeredError,hx0,primeError_at_one,heps]
 
+/-- Right-line damping for the Fourier transform of the actual centered error. -/
+def dampedCenteredError (d M : ℕ) [Fact d.Prime] [NeZero M] (v : ℝ) : ℂ :=
+  (Real.exp (-2 * v) : ℂ) * (centeredError d M v : ℂ)
+
+/-- The Laplace transform on Re s = 3 is the Fourier transform at angular
+frequency 2πξ. The zero extension removes the complement of (0, ∞). -/
+theorem dampedCenteredError_fourier_at_three (hd : d % 8 = 7) (hc : M.Coprime d)
+    (ξ : ℝ) :
+    (𝓕 (dampedCenteredError d M)) ξ =
+      centeredKernel (logDerivMean d M) ((3 : ℂ) + (↑(2 * Real.pi * ξ) : ℂ) * I) := by
+  let s : ℂ := 3 + (↑(2 * Real.pi * ξ) : ℂ) * I
+  change _ = centeredKernel (logDerivMean d M) s
+  have hs : 2 < s.re := by norm_num [s, Complex.add_re, Complex.mul_re]
+  rw [centeredError_laplace hd hc s hs, Real.fourier_eq',
+    ← integral_indicator measurableSet_Ioi]
+  apply integral_congr_ae
+  filter_upwards with v
+  simp only [Real.inner_apply, smul_eq_mul, dampedCenteredError]
+  by_cases hv : 0 < v
+  · have he : ((↑(-2 * Real.pi * (v * ξ)) : ℂ) * I) + (↑(-2 * v) : ℂ) =
+        (1 - s) * (v : ℂ) := by
+      dsimp [s]
+      push_cast
+      ring
+    rw [Set.indicator_of_mem (show v ∈ Ioi (0 : ℝ) from hv),
+      Complex.ofReal_exp, ← mul_assoc, ← Complex.exp_add, he, mul_comm]
+  · have hzero : centeredError d M v = 0 := by
+      rcases lt_or_eq_of_le (le_of_not_gt hv) with hlt | he
+      · simp [centeredError, not_le.mpr hlt]
+      · subst v
+        exact centeredError_zero
+    rw [Set.indicator_of_notMem (show v ∉ Ioi (0 : ℝ) from hv), hzero]
+    simp
+
+theorem dampedCenteredError_continuous : Continuous (dampedCenteredError d M) := by
+  unfold dampedCenteredError
+  exact (Complex.continuous_ofReal.comp
+    (Real.continuous_exp.comp (continuous_const.mul continuous_id))).mul
+      (Complex.continuous_ofReal.comp centeredError_continuous)
+
+theorem dampedCenteredError_integrable (hd : d % 8 = 7) (hc : M.Coprime d) :
+    Integrable (dampedCenteredError d M) := by
+  let s : ℂ := 3
+  have hs : 2 < s.re := by norm_num [s]
+  obtain ⟨hm, _, _, _, hbound, _, _, _⟩ := isPolar_primeError (d := d) (M := M) hd hc
+  have hI : IntegrableOn (fun v : ℝ ↦ (primeError d M (Real.exp v) : ℂ) *
+      Complex.exp ((1 - s) * (v : ℂ))) (Ioi 0) :=
+    integrableOn_laplace_of_abs_le hm hbound hs
+  have hE : IntegrableOn (fun v : ℝ ↦ Complex.exp (-s * (v : ℂ))) (Ioi 0) :=
+    integrableOn_exp_mul_complex_Ioi (by norm_num [s] : (-s).re < 0) 0
+  have hadd := Integrable.add hI (hE.const_mul ((logDerivMean d M 1).re : ℂ))
+  have hhalf : IntegrableOn (dampedCenteredError d M) (Ioi 0) := by
+    refine IntegrableOn.congr_fun hadd ?_ measurableSet_Ioi
+    intro v hv
+    have hex : (1 - s) * (v : ℂ) = (↑(-2 * v) : ℂ) := by
+      dsimp [s]
+      push_cast
+      ring
+    change (primeError d M (Real.exp v) : ℂ) * Complex.exp ((1 - s) * (v : ℂ)) +
+        ((logDerivMean d M 1).re : ℂ) * Complex.exp (-s * (v : ℂ)) =
+      dampedCenteredError d M v
+    rw [← centeredError_exp_split s v hv.le, hex, dampedCenteredError, Complex.ofReal_exp]
+    exact mul_comm _ _
+  refine ((integrable_indicator_iff measurableSet_Ioi).2 hhalf).congr ?_
+  filter_upwards with v
+  by_cases hv : 0 < v
+  · exact Set.indicator_of_mem hv _
+  · rw [Set.indicator_of_notMem (show v ∉ Ioi (0 : ℝ) from hv)]
+    have hz : centeredError d M v = 0 := by
+      rcases lt_or_eq_of_le (le_of_not_gt hv) with hlt | he
+      · simp [centeredError, not_le.mpr hlt]
+      · subst v
+        exact centeredError_zero
+    simp [dampedCenteredError, hz]
+
+/-- Inversion on the line Re s = 3, with L1 of the genuine kernel on this
+line as the sole analytic input beyond the original d and M hypotheses. -/
+theorem dampedCenteredError_inverse_at_three (hd : d % 8 = 7) (hc : M.Coprime d)
+    (hK : Integrable (fun t : ℝ ↦ centeredKernel (logDerivMean d M) (3 + (t : ℂ) * I)))
+    (v : ℝ) :
+    dampedCenteredError d M v = ((2 * Real.pi)⁻¹ : ℝ) •
+      ∫ t : ℝ, Complex.exp ((v : ℂ) * (t : ℂ) * I) *
+        centeredKernel (logDerivMean d M) (3 + (t : ℂ) * I) :=
+  inverse_fourier_of_angular_spectrum (dampedCenteredError d M)
+    (fun t : ℝ ↦ centeredKernel (logDerivMean d M) (3 + (t : ℂ) * I))
+    (dampedCenteredError_integrable hd hc) hK
+    (dampedCenteredError_fourier_at_three hd hc) v
+    (dampedCenteredError_continuous (d := d) (M := M)).continuousAt
+
 #print axioms centeredError_zero
 #print axioms centeredError_laplace
 #print axioms primeError_continuousAt
 #print axioms centeredError_continuous
+#print axioms dampedCenteredError_fourier_at_three
+#print axioms dampedCenteredError_continuous
+#print axioms dampedCenteredError_integrable
+#print axioms dampedCenteredError_inverse_at_three
 end
 end RFH123S
