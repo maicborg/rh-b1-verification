@@ -539,3 +539,26 @@ old = "Ideal.span {b0Label p x.cube.support\n    (fun i => x.cube.leftExponent i
 new = "Ideal.span (Singleton.singleton (b0Label p x.cube.support\n    (fun i => x.cube.leftExponent i+x.cube.rightExponent i) x.cube.leftBit x.cube.rightBit))"
 assert s.count(old) == 1, (str(p), old, s.count(old))
 p.write_text(s.replace(old, new))
+
+# V65: SecondAdmissible and SecondCellParameters singleton and product compatibility.
+p = pnt / "OAI/NumberTheory/DirichletL/Descent/SecondAdmissible.lean"
+s = p.read_text()
+old = "Ideal.span {b0Label p x.cube.support\n      (fun i => x.cube.leftExponent i+x.cube.rightExponent i) x.cube.leftBit x.cube.rightBit}))*"
+new = "Ideal.span (Singleton.singleton (b0Label p x.cube.support\n      (fun i => x.cube.leftExponent i+x.cube.rightExponent i) x.cube.leftBit x.cube.rightBit))))*"
+assert s.count(old) == 1, (str(p), old, s.count(old))
+s = s.replace(old, new)
+old = "Ideal.span {b0Label p x.cube.support\n      (fun i => x.cube.leftExponent i+x.cube.rightExponent i) x.cube.leftBit x.cube.rightBit}) ="
+new = "Ideal.span (Singleton.singleton (b0Label p x.cube.support\n      (fun i => x.cube.leftExponent i+x.cube.rightExponent i) x.cube.leftBit x.cube.rightBit))) ="
+assert s.count(old) == 1, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
+
+p = pnt / "OAI/NumberTheory/DirichletL/Descent/SecondCellParameters.lean"
+s = p.read_text()
+old = "Ideal.span {jLabel p x.cube.support\n      (fun i=>x.cube.leftExponent i+x.cube.rightExponent i) x.cube.leftBit x.cube.rightBit}"
+new = "Ideal.span (Singleton.singleton (jLabel p x.cube.support\n      (fun i=>x.cube.leftExponent i+x.cube.rightExponent i) x.cube.leftBit x.cube.rightBit))"
+assert s.count(old) == 1, (str(p), old, s.count(old))
+s = s.replace(old, new)
+old = "      have hc0 := (primeProductNorm_pos p hp x.firstCommon).le\n      have hv0 := (primeProductNorm_pos p hp x.second.overlap).le\n      have hs0 := (dyadScale_pos (d 1)).le\n      gcongr"
+new = "      have hPrefix :\n          0 ≤ ‖eisEmbedding (jLabel p x.cube.support\n            (fun i => x.cube.leftExponent i + x.cube.rightExponent i)\n            x.cube.leftBit x.cube.rightBit)‖^2 * primeProductNorm p x.firstCommon :=\n        mul_nonneg (sq_nonneg _) (primeProductNorm_pos p hp x.firstCommon).le\n      have hScale : 0 ≤ 2 * scales d 1 :=\n        mul_nonneg (by norm_num) (dyadScale_pos (d 1)).le\n      exact mul_le_mul (mul_le_mul_of_nonneg_left he hPrefix) hv\n        (primeProductNorm_pos p hp x.second.overlap).le (mul_nonneg hPrefix hScale)"
+assert s.count(old) == 1, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
