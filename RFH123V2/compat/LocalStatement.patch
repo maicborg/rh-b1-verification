@@ -1,0 +1,57 @@
+diff --git a/grh-compact/src/New/Columns/LocalStatement.lean b/grh-compact/src/New/Columns/LocalStatement.lean
+--- a/grh-compact/src/New/Columns/LocalStatement.lean
++++ b/grh-compact/src/New/Columns/LocalStatement.lean
+@@ -1,5 +1,7 @@
+ import New.Columns.SizeEstimates
+ import New.Columns.MarkedPrimeType
++import RFH123V2.CollisionCutoff
++import RFH123V2.ScalarIndex
+ 
+ /-! Scaled Hecke operators repair divisibility at inert primes pairing tops. Each lift may lose
+ divisibility at an inert prime p pairing two tops, but outside a sparse set of p the chain regains
+@@ -32,6 +34,7 @@
+ predicted p-power on a submodule of small index. -/
+ 
+ open Polynomial Finset Gf Kernel Module Parameters Real Submodule
++open scoped Pointwise
+ 
+ variable {P} {D : Data P} {p : ℕ} [hp : Fact p.Prime] [PadicPlace p] {Λ} {ϑ : D.Twist} {Ψ}
+   (H : Data.IsGoodDatum ϑ Ψ) (hQ : p.Coprime ϑ.levelNorm) {v} (hv : v ∈ Data.integralColumns) (hΛ :
+@@ -296,6 +299,37 @@
+       k (D.gaugeLe_Bmu_at_N _ G r c)⟩
+   have := D.hasLogUpper_of_le_of_nonneg h.1.le; have :=
+     D.le_of_hasLogBound (F := 1).trans (D.le_loss p)
++  by_cases hScalar :
++      D.m * D.collisionSum p ∅ ≤
++        D.gain p - D.loss p - (⌈D.gain p - 3 * D.loss p⌉ : ℝ) +
++          (⌊3 * D.loss p⌋₊ : ℝ)
++  · have hL : 0 ≤ D.loss p := le_trans (by positivity) (D.le_loss p)
++    obtain ⟨s, hsBudget, hsTarget⟩ :=
++      (RFH123V2.collision_uniform_scalar_budget_iff (D.m * D.collisionSum p ∅)
++        (D.loss p) (D.gain p) hL).2 hScalar
++    have ht := hsTarget β hc
++    obtain ⟨l, hl, hIdx⟩ := RFH123V2.scalar_index_dvd_with_budget
++      (valuation.comap ιₚ) D.integralColumns (p : embValRing) s hsBudget
++    let a : embValRing := (p : embValRing) ^ s
++    refine ⟨l, hl, a • D.integralColumns, hIdx, ?_⟩
++    intro ϑ Ψ G Q φ hφ _
++    obtain ⟨ψ, hψ, hrep⟩ := (Submodule.mem_smul_pointwise_iff_exists _ _ _).1 hφ
++    have heq : φ = (p : ℂ) ^ s • ψ := by
++      simpa only [a, ← IsScalarTower.algebraMap_smul ℂ, map_pow, map_natCast] using hrep.symm
++    rw [heq]
++    refine k (c := D.m * D.collisionSum p ∅ + D.loss p - D.gain p - s) ?_ (by linarith)
++    intro γ
++    erw [map_smul, weylGauge_smul]
++    have hpow : ‖ιₚ ((p : ℂ) ^ s)‖ = (p : ℝ) ^ (-(s : ℝ)) := by
++      rw [map_pow, norm_pow, norm_p_eq_inv, inv_pow, Real.rpow_neg (Nat.cast_nonneg p),
++        Real.rpow_natCast]
++    calc
++      _ ≤ ‖ιₚ ((p : ℂ) ^ s)‖ *
++          (p : ℝ) ^ (D.m * D.collisionSum p ∅ + D.loss p - D.gain p) :=
++        mul_le_mul_of_nonneg_left (G.gaugeLe_collisionSum Q hψ h γ) (norm_nonneg _)
++      _ = _ := by
++        rw [hpow, ← Real.rpow_add (show 0 < (p : ℝ) by exact_mod_cast hp.1.pos)]
++        congr 1 <;> ring
+   obtain ⟨Λ, hΛ⟩ | s := (em _).imp (D.exists_isMarked h.1) (mul_collisionSum_le_loss h)
+   · peel hΛ.hasType_prod_markOperator_pow.2; refine ⟨_, this, fun _ _ G Q _ e _ ↦ ?_⟩
+     obtain ⟨_, ⟨u, U, rfl⟩, _, ⟨v, V, rfl⟩, rfl⟩ := mem_sup.1 e

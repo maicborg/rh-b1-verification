@@ -1,0 +1,138 @@
+name: RFH 123 V2 - authentic local statement
+
+on:
+  push:
+    branches:
+      - assembly/rfh-123-simplified-v2
+    paths:
+      - 'RFH123V2/ScalarIndex.lean'
+      - 'RFH123V2/CollisionCutoff.lean'
+      - 'RFH123V2/compat/LocalStatement.patch'
+      - '.github/workflows/rfh-123-v2-authentic-local.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rfh-v2-authentic-local-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  COMPACT_SHA: 72fead102f663d5c7a407964a13dc0cf9d977207
+
+jobs:
+  authentic-local:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: lsernau/grh-lean
+          ref: ${{ env.COMPACT_SHA }}
+          path: alpoge
+          persist-credentials: false
+      - name: Check pinned source and patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C alpoge rev-parse HEAD)" = "$COMPACT_SHA"
+          test "$(cat alpoge/grh-compact/lean-toolchain)" = "leanprover/lean4:v4.35.0"
+          jq -e '.packages[] | select(.name == "mathlib") |
+            .rev == "56a005855ea17e0b0958f73ec801ae140b0a1679"' \
+            alpoge/grh-compact/lake-manifest.json >/dev/null
+          git -C alpoge apply --check "$GITHUB_WORKSPACE/RFH123V2/compat/LocalStatement.patch"
+      - name: Install pinned Lean
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh |
+            sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Get pinned Mathlib cache
+        working-directory: alpoge/grh-compact
+        run: lake exe cache get
+      - name: Restore compiled local dependencies
+        id: compact-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: alpoge/grh-compact/.lake/build
+          key: rfh-v2-compact-local-${{ runner.os }}-${{ env.COMPACT_SHA }}
+      - name: Apply patch and check dependency closure
+        working-directory: alpoge/grh-compact
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C .. apply "$GITHUB_WORKSPACE/RFH123V2/compat/LocalStatement.patch"
+          mkdir -p src/RFH123V2
+          cp "$GITHUB_WORKSPACE/RFH123V2/ScalarIndex.lean" \
+            "$GITHUB_WORKSPACE/RFH123V2/CollisionCutoff.lean" src/RFH123V2/
+          cat >> lakefile.toml <<'TOML'
+
+          [[lean_lib]]
+          name = "RFH123V2"
+          globs = ["RFH123V2.+"]
+          TOML
+          printf '\n#print axioms Data.exists_indexDvd_Bmu_divisible\n' \
+            >> src/New/Columns/LocalStatement.lean
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          forbidden = {"Main", "Statements", "New.Main", "Challenge"}
+          pending = ["New.Columns.LocalStatement"]
+          seen = set()
+          while pending:
+              module = pending.pop()
+              if module in forbidden:
+                  raise SystemExit(f"Terminal import: {module}")
+              if module in seen:
+                  continue
+              source = Path("src", *module.split(".")).with_suffix(".lean")
+              if not source.is_file():
+                  continue
+              seen.add(module)
+              for line in source.read_text().splitlines():
+                  match = re.match(
+                      r"^\s*(?:(?:public|private|meta)\s+)*import\s+(?:all\s+)?(.+)",
+                      line.split("--", 1)[0],
+                  )
+                  if match:
+                      pending.extend(match[1].split())
+          print(f"Checked {len(seen)} local modules")
+          PY
+      - name: Build pinned dependencies of the local statement
+        working-directory: alpoge/grh-compact
+        run: lake build +New.Columns.SizeEstimates +New.Columns.MarkedPrimeType
+      - name: Save compiled local dependencies
+        if: steps.compact-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: alpoge/grh-compact/.lake/build
+          key: rfh-v2-compact-local-${{ runner.os }}-${{ env.COMPACT_SHA }}
+      - name: Build and audit patched local statement
+        working-directory: alpoge/grh-compact
+        shell: bash
+        run: |
+          set -euo pipefail
+          lake build +New.Columns.LocalStatement 2>&1 | tee local-statement.log
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          log = Path("local-statement.log").read_text()
+          if re.search(r"sorryAx|declaration uses .sorry.", log):
+              raise SystemExit("Unproved declaration in the local build")
+          audit = re.search(
+              r"'Data\.exists_indexDvd_Bmu_divisible' depends on axioms: \[([^\]]*)\]",
+              log,
+          )
+          if not audit:
+              raise SystemExit("Missing axiom audit for the patched local statement")
+          axioms = {name.strip() for name in audit[1].split(",")}
+          if not axioms <= {"propext", "Classical.choice", "Quot.sound"}:
+              raise SystemExit(f"Unexpected axioms: {axioms}")
+          print(audit[0])
+          PY
