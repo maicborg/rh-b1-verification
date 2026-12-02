@@ -62,7 +62,6 @@ jobs:
             qrh-v62-435-Linux-25e38f61ea2a816ad346c013ae8d205dee6b50e5
             qrh-v61-435-Linux-0c39e0ff17e05630f471c4d3d7ffa80c32032e4d
             qrh-v60-435-Linux-db823ecebf94178ea4a037273fea3c62048ee2ee
-            qrh-v59-435-Linux-ab03e0d22986be3df2fffb0fea07776432906d27
       - name: Mathlib cache
         working-directory: port
         run: lake exe cache get

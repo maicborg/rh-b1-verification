@@ -49,7 +49,7 @@ private theorem horizontalIntegral_tendsto_zero {a b C : ℝ} {f : ℂ → ℂ}
     Tendsto (fun t : ℝ ↦ ∫ x : ℝ in a..b, f (x + t * I)) l (𝓝 0) := by
   have hbase : Tendsto (fun t : ℝ ↦ 1 + |t|) l atTop :=
     tendsto_atTop_add_const_left l 1 hl
-  have hpow := (Real.tendsto_rpow_neg_atTop (by norm_num : 0 < (3/2:ℝ))).comp hbase
+  have hpow := (_root_.tendsto_rpow_neg_atTop (by norm_num : 0 < (3/2:ℝ))).comp hbase
   have hlim : Tendsto (fun t : ℝ ↦ C * heightEnvelope t * |b - a|) l (𝓝 0) := by
     simpa [heightEnvelope, Function.comp_def] using (hpow.const_mul C).mul_const |b - a|
   refine squeeze_zero_norm' ?_ hlim
@@ -104,9 +104,13 @@ theorem centeredKernel_exp_vertical_shift (g : ℂ → ℂ) (a b v D : ℝ)
       (hK : Integrable (fun t : ℝ ↦ centeredKernel g ((x : ℂ)+(t : ℂ)*I))) :
       Integrable (fun t : ℝ ↦ f ((x : ℂ)+(t : ℂ)*I)) := by
     have hcurve : Continuous (fun t : ℝ ↦ (x : ℂ)+(t : ℂ)*I) := by fun_prop
-    have hc : Continuous (fun t : ℝ ↦ f ((x : ℂ)+(t : ℂ)*I)) :=
-      continuous_iff_continuousAt.2 fun t ↦
-        (hf _ (hmem x t hx)).continuousAt.comp hcurve.continuousAt
+    have hc : Continuous (fun t : ℝ ↦ f ((x : ℂ)+(t : ℂ)*I)) := by
+      refine continuous_iff_continuousAt.2 fun t ↦ ?_
+      have houter : ContinuousAt f ((x : ℂ)+(t : ℂ)*I) :=
+        (hf _ (hmem x t hx)).continuousAt
+      have hinner : ContinuousAt (fun u : ℝ ↦ (x : ℂ)+(u : ℂ)*I) t :=
+        hcurve.continuousAt
+      exact houter.comp' hinner
     have hi := hK.norm.const_mul (Real.exp ((x-1)*v))
     exact hi.mono' hc.aestronglyMeasurable (Eventually.of_forall fun t ↦ (hnorm x t).le)
   apply poleFree_vertical_shift_of_height_bound (C := 4*D*Real.exp ((b-1)*v)) hd
