@@ -520,3 +520,22 @@ old = "Ideal.span {b0Label p x.cube.support (fun i => x.cube.leftExponent i+x.cu
 new = "Ideal.span (Singleton.singleton (b0Label p x.cube.support (fun i => x.cube.leftExponent i+x.cube.rightExponent i)\n        x.cube.leftBit x.cube.rightBit))"
 assert s.count(old) == 1, (str(p), old, s.count(old))
 p.write_text(s.replace(old, new))
+
+# V64: FirstRightAdmission and SecondTripleBounds singleton compatibility.
+p = pnt / "OAI/NumberTheory/DirichletL/Energy/FirstRightAdmission.lean"
+s = p.read_text()
+old = "Ideal.span {primeSubsetGenerator (fun P : CommonIndex D C => P.val)\n          (swapSubset C D E)*activeConductor D C} ∧\n      Ready (child s D R B F.right t)"
+new = "Ideal.span (Singleton.singleton (primeSubsetGenerator (fun P : CommonIndex D C => P.val)\n          (swapSubset C D E)*activeConductor D C)) ∧\n      Ready (child s D R B F.right t)"
+assert s.count(old) == 1, (str(p), old, s.count(old))
+s = s.replace(old, new)
+old = "Ideal.span {primeSubsetGenerator (fun P : CommonIndex D C => P.val)\n          (swapSubset C D E)*activeConductor D C} ∧\n      (((∀ I : Ideal O, coefficient d Re innerL I = 0)"
+new = "Ideal.span (Singleton.singleton (primeSubsetGenerator (fun P : CommonIndex D C => P.val)\n          (swapSubset C D E)*activeConductor D C)) ∧\n      (((∀ I : Ideal O, coefficient d Re innerL I = 0)"
+assert s.count(old) == 1, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
+
+p = pnt / "OAI/NumberTheory/DirichletL/Descent/SecondTripleBounds.lean"
+s = p.read_text()
+old = "Ideal.span {b0Label p x.cube.support\n    (fun i => x.cube.leftExponent i+x.cube.rightExponent i) x.cube.leftBit x.cube.rightBit}"
+new = "Ideal.span (Singleton.singleton (b0Label p x.cube.support\n    (fun i => x.cube.leftExponent i+x.cube.rightExponent i) x.cube.leftBit x.cube.rightBit))"
+assert s.count(old) == 1, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
