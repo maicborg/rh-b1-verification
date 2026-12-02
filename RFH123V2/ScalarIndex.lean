@@ -129,7 +129,23 @@ theorem scalar_index_dvd [Module.Finite K V] (M : Submodule v.valuationSubring V
     · rw [hzero i hi, smul_zero]
       exact (a • M).zero_mem
 
+/-- Scalar index witness with the exponent and budget used by the nonsplit branch
+of `Data.exists_indexDvd_Bmu_divisible`. -/
+theorem scalar_index_dvd_with_budget [Module.Finite K V]
+    (M : Submodule v.valuationSubring V) (p : v.valuationSubring) (s : ℕ)
+    {loss : ℝ} (hs : (s : ℝ) ≤ 3 * loss) :
+    ∃ l : ℕ, (l : ℝ) ≤ 3 * loss * Module.finrank K V ∧
+      ∀ n : ℕ, ∀ family : Fin n → V, (∀ i, family i ∈ M) →
+        ∃ B : Matrix (Fin n) (Fin n) v.valuationSubring,
+          B.det ∣ p ^ l ∧ ∀ i, (∑ j, B i j • family j) ∈ (p ^ s) • M := by
+  refine ⟨s * Module.finrank K V, ?_, ?_⟩
+  · rw [Nat.cast_mul]
+    exact mul_le_mul_of_nonneg_right hs (Nat.cast_nonneg _)
+  · intro n family hf
+    simpa only [← pow_mul] using scalar_index_dvd v M (p ^ s) n family hf
+
 #print axioms scalar_index_dvd
+#print axioms scalar_index_dvd_with_budget
 
 end Valuation
 

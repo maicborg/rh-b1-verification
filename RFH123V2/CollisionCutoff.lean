@@ -52,7 +52,48 @@ theorem collision_uniform_scalar_budget_iff (collision loss gain : ℝ) (hloss :
     have hβReal : (β : ℝ) ≤ (⌈gain - 3 * loss⌉ : ℝ) := Int.cast_le.mpr hβInt
     linarith
 
+/-- Upper bound for the contribution to the jet exponent at one place and depth.
+At a collision the height-one term vanishes. The error concerns the remaining boxes. -/
+theorem coupling_residual_le
+    (q a t r r' t' b b' k u u' E : ℝ)
+    (collision : Prop) [Decidable collision]
+    (hq : 1 ≤ q) (ha : 0 ≤ a) (ht : 0 ≤ t) (hr : 0 ≤ r)
+    (hr' : 0 ≤ r') (ht' : 0 ≤ t') (hk : 0 ≤ k) (hE : 0 ≤ E)
+    (hb : b ≤ k * u + E) (hb' : k * u' ≤ b')
+    (hcollision : collision → t = a ∧ t' = a) :
+    (a + b) / q - (min (t / q) (r' + t') + r / q + min (b / q) b') ≤
+      (if collision then 0 else a / q) + k * max (u / q - u') 0 + E := by
+  have hqpos : 0 < q := lt_of_lt_of_le zero_lt_one hq
+  have hheight : a / q - min (t / q) (r' + t') ≤
+      (if collision then 0 else a / q) := by
+    by_cases hc : collision
+    · obtain ⟨htop, htop'⟩ := hcollision hc
+      have hdiv : a / q ≤ a := (div_le_iff₀ hqpos).2 (by
+        simpa only [mul_one] using mul_le_mul_of_nonneg_left hq ha)
+      rw [if_pos hc, htop, htop', min_eq_left (show a / q ≤ r' + a by linarith)]
+      exact le_of_eq (sub_self _)
+    · rw [if_neg hc]
+      have hmin := le_min (div_nonneg ht hqpos.le) (add_nonneg hr' ht')
+      linarith
+  have hlow : b / q - min (b / q) b' ≤ k * max (u / q - u') 0 + E := by
+    by_cases h : b / q ≤ b'
+    · rw [min_eq_left h, sub_self]
+      exact add_nonneg (mul_nonneg hk (le_max_right _ _)) hE
+    · rw [min_eq_right (le_of_lt (lt_of_not_ge h))]
+      have herror : E / q ≤ E := (div_le_iff₀ hqpos).2 (by
+        simpa only [mul_one] using mul_le_mul_of_nonneg_left hq hE)
+      have hbox := div_le_div_of_nonneg_right hb hqpos.le
+      rw [add_div] at hbox
+      have hweight : k * u / q - k * u' ≤ k * max (u / q - u') 0 := by
+        rw [mul_div_assoc, ← mul_sub]
+        exact mul_le_mul_of_nonneg_left (le_max_left _ _) hk
+      linarith
+  rw [add_div]
+  have hdiv := div_nonneg hr hqpos.le
+  linarith
+
 #print axioms collision_cutoff_le_iff
+#print axioms coupling_residual_le
 #print axioms collision_scalar_repair
 #print axioms collision_scalar_target_cutoff
 #print axioms collision_uniform_scalar_budget_iff
