@@ -453,3 +453,39 @@ old = "Ideal.span {jLabel p x.cube.support\n      (fun i => x.cube.leftExponent 
 new = "Ideal.span (Singleton.singleton (jLabel p x.cube.support\n      (fun i => x.cube.leftExponent i+x.cube.rightExponent i) x.cube.leftBit x.cube.rightBit))"
 assert s.count(old) == 1, (str(p), old, s.count(old))
 p.write_text(s.replace(old, new))
+
+# V61: compatibility for row growth and multiline singleton terms.
+p = pnt / "OAI/NumberTheory/DirichletL/PrimeRows/XGrowth.lean"
+s = p.read_text()
+old = "  refine ⟨L*B*(Ch*N)*(∏P:T,A P),by dsimp [N];positivity,?_⟩"
+new = "  have hN : 0 ≤ N := by dsimp [N]; positivity\n  have hCh' : 0 ≤ Ch := by linarith\n  refine ⟨L*B*(Ch*N)*(∏P:T,A P), ?_, ?_⟩\n  · exact mul_nonneg (mul_nonneg (mul_nonneg hL hB) (mul_nonneg hCh' hN)) hprod"
+assert s.count(old) == 1, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
+
+p = pnt / "OAI/NumberTheory/DirichletL/PrimeRows/BufferedGrowth.lean"
+s = p.read_text()
+old = "  refine ⟨L*R*Cn*(Ch*N)*(∏P:T,A P),by dsimp [N];positivity,?_⟩"
+new = "  have hN : 0 ≤ N := by dsimp [N]; positivity\n  have hCh' : 0 ≤ Ch := by linarith\n  refine ⟨L*R*Cn*(Ch*N)*(∏P:T,A P), ?_, ?_⟩\n  · exact mul_nonneg (mul_nonneg (mul_nonneg (mul_nonneg hL hR) hCn.le)\n      (mul_nonneg hCh' hN)) hprod"
+assert s.count(old) == 1, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
+
+p = pnt / "OAI/NumberTheory/DirichletL/PrimeRows/BufferedHeightGrowth.lean"
+s = p.read_text()
+old = "  refine ⟨L*R*Cn*(Ch*N)*(∏P:T,A P),by dsimp [N];positivity,?_⟩"
+new = "  have hN : 0 ≤ N := by dsimp [N]; positivity\n  have hCh' : 0 ≤ Ch := by linarith\n  refine ⟨L*R*Cn*(Ch*N)*(∏P:T,A P), ?_, ?_⟩\n  · exact mul_nonneg (mul_nonneg (mul_nonneg (mul_nonneg hL hR) hCn.le)\n      (mul_nonneg hCh' hN)) hprod"
+assert s.count(old) == 1, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
+
+p = pnt / "OAI/NumberTheory/DirichletL/Descent/SecondSquarefree.lean"
+s = p.read_text()
+old = "Ideal.span {jLabel p x.cube.support\n    (fun i => x.cube.leftExponent i+x.cube.rightExponent i) x.cube.leftBit x.cube.rightBit}"
+new = "Ideal.span (Singleton.singleton (jLabel p x.cube.support\n    (fun i => x.cube.leftExponent i+x.cube.rightExponent i) x.cube.leftBit x.cube.rightBit))"
+assert s.count(old) == 1, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
+
+p = pnt / "OAI/NumberTheory/DirichletL/Moments/AmplificationSourceDomain.lean"
+s = p.read_text()
+old = "Ideal.span {primeRemainder p hp (primaryGenerator I)\n    (supported_primaryGenerator_ne_zero I hI)}"
+new = "Ideal.span (Singleton.singleton (primeRemainder p hp (primaryGenerator I)\n    (supported_primaryGenerator_ne_zero I hI)))"
+assert s.count(old) == 1, (str(p), old, s.count(old))
+p.write_text(s.replace(old, new))
