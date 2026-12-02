@@ -79,8 +79,8 @@ theorem pairing_unit_pivot_of_residue_surjective {O i j : Type*}
   let k := IsLocalRing.ResidueField O
   let A := J.map (IsLocalRing.residue O)
   have htop : LinearMap.range A.mulVecLin = ⊤ := LinearMap.range_eq_top.mpr h
-  have hs : ⊤ ≤ Submodule.span k (Set.range A.col) := by
-    simp only [← Matrix.range_mulVecLin, htop, le_refl]
+  have hs : ⊤ ≤ Submodule.span k (Set.range A.col) :=
+    le_of_eq (htop.symm.trans (Matrix.range_mulVecLin A))
   let b₀ := Module.Basis.ofSpan hs
   let std := Pi.basisFun k i
   let b := b₀.reindex (b₀.indexEquiv std)
