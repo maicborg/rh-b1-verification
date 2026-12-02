@@ -17,7 +17,7 @@ diff --git a/grh-compact/src/New/Columns/LocalStatement.lean b/grh-compact/src/N
  
  variable {P} {D : Data P} {p : ℕ} [hp : Fact p.Prime] [PadicPlace p] {Λ} {ϑ : D.Twist} {Ψ}
    (H : Data.IsGoodDatum ϑ Ψ) (hQ : p.Coprime ϑ.levelNorm) {v} (hv : v ∈ Data.integralColumns) (hΛ :
-@@ -296,6 +299,38 @@
+@@ -296,6 +299,45 @@
        k (D.gaugeLe_Bmu_at_N _ G r c)⟩
    have := D.hasLogUpper_of_le_of_nonneg h.1.le; have :=
      D.le_of_hasLogBound (F := 1).trans (D.le_loss p)
@@ -34,7 +34,14 @@ diff --git a/grh-compact/src/New/Columns/LocalStatement.lean b/grh-compact/src/N
 +      (NormedField.valuation.comap ιₚ) D.integralColumns (p : embValRing) s hsBudget
 +    let a : embValRing := (p : embValRing) ^ s
 +    refine ⟨l, hl, a • D.integralColumns, ?_, ?_⟩
-+    · simpa only [IndexDvd, a] using hIdx
++    · unfold IndexDvd
++      intro n Φ hΦ
++      obtain ⟨B, hdet, hmem⟩ := hIdx n Φ hΦ
++      refine ⟨B, ?_, ?_⟩
++      · have hdec : Classical.decEq (Fin n) = instDecidableEqFin n := Subsingleton.elim _ _
++        rw [hdec]
++        exact hdet
++      · simpa only [a] using hmem
 +    intro ϑ Ψ G Q φ hφ _
 +    obtain ⟨ψ, hψ, hrep⟩ := (Submodule.mem_smul_pointwise_iff_exists _ _ _).1 hφ
 +    have heq : φ = (p : ℂ) ^ s • ψ := by
