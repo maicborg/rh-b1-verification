@@ -74,7 +74,7 @@ theorem uniformPrimeError_of_qrh
       centeredKernel_exp_vertical_shift g a 3 v (2*C*A) (by norm_num [a]) hv
         (by positivity) hanalytic hnum ha hb
     have hdamp : dampedCenteredError d M v = (c:ℂ)*W 3 := by
-      simpa only [c, W, g, smul_eq_mul] using
+      simpa only [c, W, g, Complex.real_smul, Complex.ofReal_ofNat] using
         dampedCenteredError_inverse_at_three h8 hcop hb v
     have hundo : (Real.exp (2*v):ℂ)*dampedCenteredError d M v =
         (centeredError d M v:ℂ) := by
