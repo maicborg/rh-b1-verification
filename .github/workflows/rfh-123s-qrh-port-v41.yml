@@ -4,6 +4,8 @@ on:
     branches: [assembly/rfh-123-simplified]
     paths:
       - 'RFH123S/QRHPortAudit.lean'
+      - 'RFH123S/FinalFromQRH.lean'
+      - 'scripts/prepare-rfh123s-final-env.py'
       - 'scripts/prepare-qrh-port-v41.py'
       - '.github/workflows/rfh-123s-qrh-port-v41.yml'
       - 'RFH123S/PrimeErrorContour.lean'
@@ -204,6 +206,21 @@ jobs:
         with:
           path: port/.lake/build
           key: qrh-v68-435-${{ runner.os }}-${{ github.sha }}
+      - name: Prepare pinned final assembly environment
+        run: |
+          set -o pipefail
+          python3 scripts/prepare-rfh123s-final-env.py port compact 2>&1 | tee logs/final-env.log
+      - name: Build preterminal compact targets for final assembly
+        working-directory: port
+        run: |
+          set -o pipefail
+          lake build +Statements +New.Endgame.LongForms +New.Data.DataExist +New.Endgame.OneSidedCriterion +New.Endgame.PrimeError 2>&1 | tee "$GITHUB_WORKSPACE/logs/final-compact-build.log"
+      - name: Verify the final statement and standard axioms
+        run: |
+          set -o pipefail
+          bash scripts/check-primeerror-v29.sh port FinalFromQRH 2>&1 | tee logs/final-assembly-run.log
+          grep -Eq '(^|[[:space:]])(RFH123S\.)?rh_rfh123s : RiemannZetaZerosOnLine[[:space:]]*$' logs/FinalFromQRH.log
+          grep -Fq 'Terminal import exclusion: PASS' logs/FinalFromQRH.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
