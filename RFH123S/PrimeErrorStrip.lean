@@ -133,7 +133,9 @@ theorem logDerivMean_qrh_strip_data
       simp only [Complex.add_re, Complex.ofReal_re, Complex.mul_re, Complex.ofReal_im, Complex.I_re,
         Complex.I_im, mul_zero, sub_zero, add_zero]
       linarith [hxI.1]
-    exact (ha _ hs).differentiableAt.continuousAt.comp hcurve.continuousAt
+    exact ContinuousAt.comp' (f := fun u : ℝ ↦ (x : ℂ)+(u : ℂ)*I)
+      (g := centeredKernel g) (x := t)
+      (ha _ hs).differentiableAt.continuousAt hcurve.continuousAt
   have hD : 0 ≤ 2*C*A := by positivity
   have hcoeff : (4*(2*C*A)/(1/16:ℝ)^2) = 2048*C*A := by ring
   apply centeredKernel_vertical_L1 g x (2048*C*A) (by positivity)
