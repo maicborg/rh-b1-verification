@@ -31,7 +31,7 @@ diff --git a/grh-compact/src/New/Columns/LocalStatement.lean b/grh-compact/src/N
 +        (D.loss p) (D.gain p) hL).2 hScalar
 +    have ht := hsTarget β hc
 +    obtain ⟨l, hl, hIdx⟩ := RFH123V2.scalar_index_dvd_with_budget
-+      (valuation.comap ιₚ) D.integralColumns (p : embValRing) s hsBudget
++      (NormedField.valuation.comap ιₚ) D.integralColumns (p : embValRing) s hsBudget
 +    let a : embValRing := (p : embValRing) ^ s
 +    refine ⟨l, hl, a • D.integralColumns, hIdx, ?_⟩
 +    intro ϑ Ψ G Q φ hφ _
