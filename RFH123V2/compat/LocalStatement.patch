@@ -85,7 +85,7 @@ index 9d5bd0d..89a385a 100644
    · peel hΛ.hasType_prod_markOperator_pow.2; refine ⟨_, this, fun _ _ G Q _ e _ ↦ ?_⟩
      obtain ⟨_, ⟨u, U, rfl⟩, _, ⟨v, V, rfl⟩, rfl⟩ := mem_sup.1 e
 diff --git a/grh-compact/src/New/Columns/MarkedPrimeType.lean b/grh-compact/src/New/Columns/MarkedPrimeType.lean
-index 5433d45..f60c49a 100644
+index 5433d45..8209995 100644
 --- a/grh-compact/src/New/Columns/MarkedPrimeType.lean
 +++ b/grh-compact/src/New/Columns/MarkedPrimeType.lean
 @@ -9,13 +9,17 @@ namespace Data
@@ -93,7 +93,7 @@ index 5433d45..f60c49a 100644
  open Finset ZMod Nat Columns Parameters RingHom Module Real IsLocalization AtPrime
  
 +/-- The rank coefficient for the orbit of letters at the prime p. -/
-+noncomputable def markRankCoeff (D : Data P) (p : ℕ) : ℝ :=
++noncomputable def markRankCoeff {P} (D : Data P) (p : ℕ) : ℝ :=
 +  2 * (orderOf (D.placeOfInt (-p) ^ D.o₀ p) + 2) * D.k / D.x ^ 40
 +
  /-- For Λ marked at p, l in Λ and any s, the operator p^{A_l}T_{l,𝔯} (`Data.IsMarked.markOperator`)
