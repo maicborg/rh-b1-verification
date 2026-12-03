@@ -13,6 +13,16 @@ assert (pnt/"lean-toolchain").read_text().strip()==(compact/"grh-compact/lean-to
 import shutil
 shutil.copytree(oai/"lean/OAI",pnt/"OAI")
 shutil.copytree(compact/"grh-compact/src/Lib",pnt/"Lib")
+
+# Wiener and compact's ZerosCostDegree both export a different root `nabla`.
+# Rename Wiener's forward difference and its uses before compiling the port.
+wiener_path = pnt / "PrimeNumberTheoremAnd/Wiener.lean"
+wiener = wiener_path.read_text()
+assert "def nabla [Sub E]" in wiener, "Pinned Wiener definition mismatch"
+wiener, renamed = re.subn(r"(?<![\w'])nabla(?![\w'])", "pntWienerForwardDifference", wiener)
+assert renamed == 26, "Pinned Wiener use count mismatch"
+wiener_path.write_text(wiener)
+
 p=pnt/"OAI/NumberTheory/DirichletL/CubicSieve/FrequencyBlocks.lean"
 s=p.read_text()
 old="""Ideal.span {primeSubsetGenerator (fun i => Ideal.span {p i}) C *
