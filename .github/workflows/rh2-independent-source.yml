@@ -1,0 +1,71 @@
+name: RH2 independent source inventory
+on:
+  push:
+    branches: [audit/rh2-independent]
+    paths: ['.github/workflows/rh2-independent-source.yml', 'independent/sources.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sources:
+    if: github.ref == 'refs/heads/audit/rh2-independent'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: audit
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: candidate
+          ref: ef0fd8c1632206856f8fa4efefb3e84405e98eed
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          repository: AlexKontorovich/PrimeNumberTheoremAnd
+          path: port
+          ref: 127b50e33f6033e2147921167a117af96d9ba4ea
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          repository: openai/math
+          path: oai
+          ref: 4eaee87548250b2682affda7d05d947c05554bae
+          sparse-checkout: lean/OAI
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          repository: lsernau/grh-lean
+          path: compact
+          ref: 72fead102f663d5c7a407964a13dc0cf9d977207
+          sparse-checkout: grh-compact
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          repository: abenenson/rellich-kondrachov
+          path: rellich
+          ref: 70f85d4c1bf99c6e7d61e8be4daa6f3664d08d23
+      - name: Materialize and fingerprint candidate sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          exec > >(tee evidence/prepare.log) 2>&1
+          date -u; df -h .; free -h; nproc
+          python3 audit/independent/sources.py
+          (cd source && sha256sum --quiet -c sources.sha256)
+          cp source/{graph.json,sources.sha256,lake-manifest.json,lean-toolchain} evidence/
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -C source -cf - . | zstd -T2 -3 -o evidence/source.tar.zst
+          cd evidence
+          sha256sum source.tar.zst graph.json sources.sha256 lake-manifest.json lean-toolchain > SHA256SUMS
+          jq -n --arg audit "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" --arg job "$GITHUB_JOB" '{audit:$audit,run:$run,attempt:$attempt,job:$job}' > producer.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rh2-independent-source-${{ github.run_attempt }}
+          path: evidence/
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
