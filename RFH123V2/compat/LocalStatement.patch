@@ -63,3 +63,99 @@ diff --git a/grh-compact/src/New/Columns/LocalStatement.lean b/grh-compact/src/N
    obtain ⟨Λ, hΛ⟩ | s := (em _).imp (D.exists_isMarked h.1) (mul_collisionSum_le_loss h)
    · peel hΛ.hasType_prod_markOperator_pow.2; refine ⟨_, this, fun _ _ G Q _ e _ ↦ ?_⟩
      obtain ⟨_, ⟨u, U, rfl⟩, _, ⟨v, V, rfl⟩, rfl⟩ := mem_sup.1 e
+diff --git a/grh-compact/src/New/TwistedHecke/ClassMeans.lean b/grh-compact/src/New/TwistedHecke/ClassMeans.lean
+index b0cc77b..db74e6d 100644
+--- a/grh-compact/src/New/TwistedHecke/ClassMeans.lean
++++ b/grh-compact/src/New/TwistedHecke/ClassMeans.lean
+@@ -51,6 +51,21 @@ lemma ClassMean.eq_top_of_eval_monomial n {e d} (hd : d.IsHomogeneous e) (hW : n
+ 
+ variable (σ) [IsDomain O] [CharZero O] [ValuationRing O]
+ 
++/-- A common scalar divisible by the multinomials in the chosen degree range
++gives an integral diagonal form compatible with transposition. -/
++lemma ClassMean.exists_invariant_diagonal_form_of_dvd {D₀ : ℕ} (s₀ : O)
++    (hdiv : ∀ γ : σ →₀ ℕ, γ.degree < D₀ → (γ.multinomial : O) ∣ s₀) :
++    ∃ q : (σ →₀ ℕ) → O,
++      (∀ γ, γ.degree < D₀ → s₀ = γ.multinomial * q γ) ∧
++      ∀ A α β, (linSubst A (monomial β 1)).coeff α * q α =
++        q β * (linSubst Aᵀ (monomial α 1)).coeff β := by
++  choose q hq using fun γ ↦ iteInduction (hdiv γ) fun _ ↦ dvd_zero _
++  use (q ·), (fun γ hγ ↦ by simpa [hγ] using hq γ), fun A α β ↦
++    nsmul_right_injective α.degree.factorial_ne_zero
++    (by grind [degree_eq_sum, by simpa [fockPairing, jet_eq_sum, prod_fintype, -coe_monomial] using
++    (fockPairing_linSubst A (monomial α 1) (monomial β 1)), !congr(($(multinomial_spec ..) : O)),
++    (Monomials.isHomogeneous_linSubst _ ⟨α, by aesop⟩).coeff_eq_zero])
++
+ /-- Let k be a prime, non-unit in a valuation domain O of characteristic zero. There are q_γ in O
+ with multinomial(γ)·q_γ = k^{|σ|f} when deg γ < k^f, and coeff_α(A·x^β)q_α = q_β·coeff_β(Aᵀ·x^α) for
+ all square matrices A acting by `linSubst`. -/
+@@ -63,25 +78,24 @@ lemma ClassMean.exists_invariant_diagonal_form (pp : k.Prime) (hp : ¬IsUnit (k
+     grw [← (Nat.choose ..).ordProj_mul_ordCompl_eq_self, cast_mul, cast_pow, (notMem_maximalIdeal.1
+       (Ideal.IsPrime.notMem_of_isCoprime_of_mem (coprime_ordCompl pp (choose_ne_zero
+       le_self_add)).cast hp)).mul_right_dvd, factorization_choose_le_log, h, log_pow pp.one_lt]; lia
+-  choose q hq using fun γ ↦ iteInduction (M univ γ) fun _ ↦ dvd_zero _
+-  use (q ·), by grind [multinomial_eq_of_support_subset, degree_eq_sum], fun A α β ↦
+-    nsmul_right_injective α.degree.factorial_ne_zero
+-    (by grind [degree_eq_sum, by simpa [fockPairing, jet_eq_sum, prod_fintype, -coe_monomial] using
+-    (fockPairing_linSubst A (monomial α 1) (monomial β 1)), !congr(($(multinomial_spec ..) : O)),
+-    (Monomials.isHomogeneous_linSubst _ ⟨α, by aesop⟩).coeff_eq_zero])
++  refine exists_invariant_diagonal_form_of_dvd σ (D₀ := k ^ f) _ fun γ hγ ↦ ?_
++  have hM := M univ γ (by grind [degree_eq_sum])
++  rwa [← multinomial_eq_of_support_subset (Finset.subset_univ γ.support)] at hM
+ 
+-/-- Let O be a valuation domain of characteristic 0, the prime p a non-unit, W local, D < p^f,
+-D + k < #residue field of W. For any property P of x-weights, some Levi-conjugation invariant linear
+-form κ on polynomials in a generic matrix kills monomials with row weight ≠ column weight, sends
+-monomials with row weight in P to p^{k²f}·(value at 1) (0 in degree > D), and is a combination of
+-Levi conjugates of forms killing the monomials with row weight outside P.
++/-- Let O be a valuation domain of characteristic 0, W local and D + k < #residue field of W. Assume the
++specified scalar is divisible by every multinomial in degree at most D. For any property P of
++x-weights, some Levi-conjugation invariant linear form κ on polynomials in a generic matrix kills
++monomials with row weight ≠ column weight, sends monomials with row weight in P to the specified
++scalar times their value at 1 (0 in degree > D), and is a combination of Levi conjugates of forms
++killing the monomials with row weight outside P.
+ 
+ An approximate projector from averages over generic matrices. -/
+-lemma ClassMean.exists_mean {p : ℕ} (pp : p.Prime) (hp : ¬IsUnit (p : O)) f (hD : D < p ^ f)
++lemma ClassMean.exists_mean_of_dvd (scale : ℕ)
++    (hdiv : ∀ γ : (Fin k × Fin k) →₀ ℕ, γ.degree ≤ D → (γ.multinomial : O) ∣ (scale : O))
+     (hW : D + k < .card (ResidueField W)) (x : _ → ℝ) (P : ℝ → _) : ∃ κ : Dual O _,
+   (∀ a ∈ levi W τ, ∀ g, κ (conjSubst ι a g) = κ g) ∧ (∀ α, weight (x ·.1) α ≠ weight (x ·.2) α
+-  → κ (monomial α 1) = 0) ∧ (∀ α, P (weight (x ·.1) α) → κ (monomial α 1) = if degree α ≤ D then p ^
+-  (k ^ 2 * f) • eval (vec 1) (monomial α 1) else 0) ∧ κ ∈ span O {l ∘ₗ (conjSubst ι u).toLinearMap |
++  → κ (monomial α 1) = 0) ∧ (∀ α, P (weight (x ·.1) α) → κ (monomial α 1) = if degree α ≤ D then
++  scale • eval (vec 1) (monomial α 1) else 0) ∧ κ ∈ span O {l ∘ₗ (conjSubst ι u).toLinearMap |
+   (u ∈ levi W τ) (l : Dual O _) (_ : ∀ α, ¬P (weight (x ·.1) α) → l (monomial α 1) = 0)} := by
+   simp_rw [le_iff_lt_add_one]
+   refine Fin.val_last (D + 1) ▸ (Fin.last _).induction ⟨0, by simp⟩ fun d ⟨κ, _, _, u, w⟩ ↦ ?_
+@@ -106,7 +120,8 @@ lemma ClassMean.exists_mean {p : ℕ} (pp : p.Prime) (hp : ¬IsUnit (p : O)) f (
+   let N := ⨆ t, (toLin'.1.flip (Pi.single t (ite (P (∑ l, x (t l))) 1 0)) ∘ₗ S).range
+   obtain ⟨m, _, q, _, hq'⟩ := iSup_le_iff.1 (le_refl N), @free_of_flat_of_isLocalRing O N _ _ _ _ _
+     (Flat.flat_iff_torsion_eq_bot_of_isBezout.2 (isTorsionFree_iff_torsion_eq_bot.1 inferInstance)),
+-    exists_invariant_diagonal_form (Fin k × Fin k) pp hp f
++    exists_invariant_diagonal_form_of_dvd (Fin k × Fin k) (D₀ := D + 1) (scale : O)
++      (fun γ hγ ↦ hdiv γ (by omega))
+   let K := pi fun γ : Monomials _ d ↦ (lcoeff O γ.1).smulRight (q γ.1)
+   have hK α : S (K (monomial α 1)) = _ := congr(S $(by simp [K]; lia)).trans (E (q α • lcoeff O α))
+   have adj := by simpa using fun a ↦ (linearMap_ext fun α ↦ ext_ring (by
+@@ -134,3 +149,20 @@ lemma ClassMean.exists_mean {p : ℕ} (pp : p.Prime) (hp : ¬IsUnit (p : O)) f (
+       (m v ⟨·, rfl⟩) ∘ₗ K, fun α h ↦ ker_le_ker_comp _ _ (by simp [*]; grind), by simp [ρ, *]⟩) :
+       N ≤ (comap ((ρ ∘ₗ K).flip.compr₂ (b.coord j)) _).map N.subtype) (b j).2)
+   simp [trace_eq_matrix_trace O b, toMatrix_apply]
++
++/-- Let O be a valuation domain of characteristic 0, the prime p a non-unit, W local, D < p^f,
++D + k < #residue field of W. For any property P of x-weights, some Levi-conjugation invariant linear
++form κ on polynomials in a generic matrix kills monomials with row weight ≠ column weight, sends
++monomials with row weight in P to p^{k²f}·(value at 1) (0 in degree > D), and is a combination of
++Levi conjugates of forms killing the monomials with row weight outside P.
++
++An approximate projector from averages over generic matrices. -/
++lemma ClassMean.exists_mean {p : ℕ} (pp : p.Prime) (hp : ¬IsUnit (p : O)) f (hD : D < p ^ f)
++    (hW : D + k < .card (ResidueField W)) (x : _ → ℝ) (P : ℝ → _) : ∃ κ : Dual O _,
++  (∀ a ∈ levi W τ, ∀ g, κ (conjSubst ι a g) = κ g) ∧ (∀ α, weight (x ·.1) α ≠ weight (x ·.2) α
++  → κ (monomial α 1) = 0) ∧ (∀ α, P (weight (x ·.1) α) → κ (monomial α 1) = if degree α ≤ D then p ^
++  (k ^ 2 * f) • eval (vec 1) (monomial α 1) else 0) ∧ κ ∈ span O {l ∘ₗ (conjSubst ι u).toLinearMap |
++  (u ∈ levi W τ) (l : Dual O _) (_ : ∀ α, ¬P (weight (x ·.1) α) → l (monomial α 1) = 0)} := by
++  obtain ⟨q, hq, _⟩ := exists_invariant_diagonal_form (Fin k × Fin k) pp hp f
++  refine exists_mean_of_dvd τ ι (p ^ (k ^ 2 * f)) (fun γ hγ ↦ ⟨q γ, ?_⟩) hW x P
++  simpa [pow_two] using hq γ (hγ.trans_lt hD)

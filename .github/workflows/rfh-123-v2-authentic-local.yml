@@ -75,8 +75,12 @@ jobs:
           name = "RFH123V2"
           globs = ["RFH123V2.+"]
           TOML
-          printf '\n#print axioms Data.exists_indexDvd_Bmu_divisible\n' \
-            >> src/New/Columns/LocalStatement.lean
+          cat >> src/New/Columns/LocalStatement.lean <<'LEAN'
+
+          #print axioms Data.exists_indexDvd_Bmu_divisible
+          #print axioms ClassMean.exists_invariant_diagonal_form_of_dvd
+          #print axioms ClassMean.exists_mean_of_dvd
+          LEAN
           python3 - <<'PY'
           import re
           from pathlib import Path
@@ -125,14 +129,19 @@ jobs:
           log = Path("local-statement.log").read_text()
           if re.search(r"sorryAx|declaration uses .sorry.", log):
               raise SystemExit("Unproved declaration in the local build")
-          audit = re.search(
-              r"'Data\.exists_indexDvd_Bmu_divisible' depends on axioms: \[([^\]]*)\]",
-              log,
-          )
-          if not audit:
-              raise SystemExit("Missing axiom audit for the patched local statement")
-          axioms = {name.strip() for name in audit[1].split(",")}
-          if not axioms <= {"propext", "Classical.choice", "Quot.sound"}:
-              raise SystemExit(f"Unexpected axioms: {axioms}")
-          print(audit[0])
+          for declaration in (
+              "Data.exists_indexDvd_Bmu_divisible",
+              "ClassMean.exists_invariant_diagonal_form_of_dvd",
+              "ClassMean.exists_mean_of_dvd",
+          ):
+              audit = re.search(
+                  rf"'{re.escape(declaration)}' depends on axioms: \[([^\]]*)\]",
+                  log,
+              )
+              if not audit:
+                  raise SystemExit(f"Missing axiom audit for {declaration}")
+              axioms = {name.strip() for name in audit[1].split(",")}
+              if not axioms <= {"propext", "Classical.choice", "Quot.sound"}:
+                  raise SystemExit(f"Unexpected axioms for {declaration}: {axioms}")
+              print(audit[0])
           PY
