@@ -81,7 +81,10 @@ jobs:
           #print axioms ClassMean.exists_invariant_diagonal_form_of_dvd
           #print axioms ClassMean.exists_mean_of_dvd
           #print axioms HeckeSizes.minKappa
+          #print axioms HeckeSizes.minDepthCost
+          #print axioms Columns.hasType_markOperator_minCosts
           #print axioms Columns.hasType_markOperator_minKappa
+          #print axioms Data.IsMarked.hasType_markOperator_costs
           #print axioms Data.IsMarked.hasType_markOperator_rankCoeff
           #print axioms Data.IsMarked.hasType_prod_markOperator_pow_addends
           LEAN
@@ -138,7 +141,10 @@ jobs:
               "ClassMean.exists_invariant_diagonal_form_of_dvd",
               "ClassMean.exists_mean_of_dvd",
               "HeckeSizes.minKappa",
+              "HeckeSizes.minDepthCost",
+              "Columns.hasType_markOperator_minCosts",
               "Columns.hasType_markOperator_minKappa",
+              "Data.IsMarked.hasType_markOperator_costs",
               "Data.IsMarked.hasType_markOperator_rankCoeff",
               "Data.IsMarked.hasType_prod_markOperator_pow_addends",
           ):

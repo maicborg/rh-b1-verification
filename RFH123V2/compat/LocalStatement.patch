@@ -86,32 +86,39 @@ index 9d5bd0d..68de4e9 100644
    · peel hΛ.hasType_prod_markOperator_pow.2; refine ⟨_, this, fun _ _ G Q _ e _ ↦ ?_⟩
      obtain ⟨_, ⟨u, U, rfl⟩, _, ⟨v, V, rfl⟩, rfl⟩ := mem_sup.1 e
 diff --git a/grh-compact/src/New/Columns/MarkedPrimeType.lean b/grh-compact/src/New/Columns/MarkedPrimeType.lean
-index 5433d45..8209995 100644
+index 5433d45..4335555 100644
 --- a/grh-compact/src/New/Columns/MarkedPrimeType.lean
 +++ b/grh-compact/src/New/Columns/MarkedPrimeType.lean
-@@ -9,13 +9,17 @@ namespace Data
+@@ -9,13 +9,23 @@ namespace Data
  
  open Finset ZMod Nat Columns Parameters RingHom Module Real IsLocalization AtPrime
  
+-/-- For Λ marked at p, l in Λ and any s, the operator p^{A_l}T_{l,𝔯} (`Data.IsMarked.markOperator`)
+-keeps the integral columns and is onto modulo p^s up to an index of exponent at most (128A_l log
+-b/(mp) + s/x^14 + x^40)·dim(columns) (`HasType`). -/
+-theorem IsMarked.hasType_markOperator {P p} {D : Data P} [h₀ : Fact p.Prime] [PadicPlace p] {Λ}
 +/-- The rank coefficient for the orbit of letters at the prime p. -/
 +noncomputable def markRankCoeff {P} (D : Data P) (p : ℕ) : ℝ :=
 +  2 * (orderOf (D.placeOfInt (-p) ^ D.o₀ p) + 2) * D.k / D.x ^ 40
 +
- /-- For Λ marked at p, l in Λ and any s, the operator p^{A_l}T_{l,𝔯} (`Data.IsMarked.markOperator`)
--keeps the integral columns and is onto modulo p^s up to an index of exponent at most (128A_l log
--b/(mp) + s/x^14 + x^40)·dim(columns) (`HasType`). -/
--theorem IsMarked.hasType_markOperator {P p} {D : Data P} [h₀ : Fact p.Prime] [PadicPlace p] {Λ}
-+keeps the integral columns with index bounded using the rank coefficient of its actual orbit. -/
-+theorem IsMarked.hasType_markOperator_rankCoeff {P p} {D : Data P} [h₀ : Fact p.Prime] [PadicPlace p] {Λ}
++/-- The depth coefficient for the orbit of letters at the prime p. -/
++noncomputable def markDepthCoeff {P} (D : Data P) (p : ℕ) : ℝ :=
++  HeckeSizes.depthCost (p ^ D.o₀ p) (orderOf (D.placeOfInt (-p) ^ D.o₀ p)) D.k D.a
++    (D.ceilLogM p)
++
++/-- Bounds for a marked operator with the rank and depth coefficients of its actual orbit. -/
++theorem IsMarked.hasType_markOperator_costs {P p} {D : Data P} [h₀ : Fact p.Prime] [PadicPlace p] {Λ}
      (hΛ : D.IsMarked Λ) s {l} (hl : l ∈ Λ) :
 +  D.markRankCoeff p ≤ 1 / D.x ^ 14 ∧
    HasType ↑p D.integralColumns s (hΛ.markOperator ⟨l, hl⟩) ((128 * D.markExponent l *
 -  (D.logB / (D.m * p)) + 1 / D.x ^ 14 * s + D.x ^ 40) * finrank ℂ D.Column) := by
-+  (D.logB / (D.m * p)) + D.markRankCoeff p * s + D.x ^ 40) * finrank ℂ D.Column) := by
++  (D.logB / (D.m * p)) + D.markRankCoeff p * s + D.x ^ 40) * finrank ℂ D.Column) ∧
++  HasType ↑p D.integralColumns s (hΛ.markOperator ⟨l, hl⟩)
++    ((D.markDepthCoeff p + D.markRankCoeff p * s + D.x ^ 40) * finrank ℂ D.Column) := by
    obtain ⟨hL, -, hd, hx⟩ := hΛ.2 ⟨l, hl⟩; set d := D.o₀ p; let c := D.placeOfInt (-p) ^ d
    obtain ⟨hs, ⟨τ, _, e⟩, ⟨z, hz⟩, hm, h', _, _, _, _, hN, hu : ¬IsUnit (p : embValRing), hW, r0⟩ :=
      (hΛ.2 ⟨l, hl⟩).m_dvd_orderOf, hΛ.3 l hl, (Complex.isSquare p).exists_sq, hΛ.p_mem hl,
-@@ -53,15 +57,32 @@ theorem IsMarked.hasType_markOperator {P p} {D : Data P} [h₀ : Fact p.Prime] [
+@@ -53,15 +63,44 @@ theorem IsMarked.hasType_markOperator {P p} {D : Data P} [h₀ : Fact p.Prime] [
      D.a * #{s | T.isEven s} := by rw [markExponent, ← card_image_of_injective _ hi]; congr; grind
    have e := card_add_card_compl {s | T.isEven s}
    rw [@card_equiv _ _ _ᶜ {s | T.isEven s} (.addRight 1) (by simp [T.isEven_succ]), ZMod.card] at e
@@ -141,12 +148,24 @@ index 5433d45..8209995 100644
 +    grw (transparency := default) [← le_pow hd.pos, ← (lt_two_mul_self r0).nat_succ_le, pow_succ,
 +      ← p.cast_pow, ← le_pow_clog h₀.1.one_lt]
 +    field_simp; use D.le_of_hasLogBound; all_goals bound [D.le_m, h₀.1.pos]
-+  refine ⟨?_, ?_⟩
++  refine ⟨?_, ?_, ?_⟩
 +  · rcases big with ⟨_, _, _, _, _, _, _, hκ, _, _⟩
 +    simpa [markRankCoeff, c, d] using hκ
 +  · simpa [markRankCoeff, c, d] using
 +      Columns.hasType_markOperator_minKappa hΛ hl hW T hu rfl (.ofInjective t hi) hS
 +        (by tauto) A big s
++  · simpa [markDepthCoeff, markRankCoeff, c, d] using
++      Columns.hasType_markOperator_minCosts hΛ hl hW T hu rfl (.ofInjective t hi) hS
++        (by tauto) A big s
++
++/-- The index estimate using the rank coefficient of the actual orbit. -/
++theorem IsMarked.hasType_markOperator_rankCoeff {P p} {D : Data P}
++    [Fact p.Prime] [PadicPlace p] {Λ} (hΛ : D.IsMarked Λ) s {l} (hl : l ∈ Λ) :
++  D.markRankCoeff p ≤ 1 / D.x ^ 14 ∧
++  HasType ↑p D.integralColumns s (hΛ.markOperator ⟨l, hl⟩) ((128 * D.markExponent l *
++  (D.logB / (D.m * p)) + D.markRankCoeff p * s + D.x ^ 40) * finrank ℂ D.Column) := by
++  obtain ⟨hκ, h, _⟩ := hΛ.hasType_markOperator_costs s hl
++  exact ⟨hκ, h⟩
 +
 +/-- The uniform index estimate for a marked operator. -/
 +theorem IsMarked.hasType_markOperator {P p} {D : Data P} [h₀ : Fact p.Prime] [PadicPlace p] {Λ}
@@ -281,10 +300,10 @@ index b0cc77b..f0edf8c 100644
 +  refine exists_mean_of_dvd τ ι (p ^ (k ^ 2 * f)) (fun γ hγ ↦ ⟨q γ, ?_⟩) hW x P
 +  simpa [pow_two] using hq γ (hγ.trans_lt hD)
 diff --git a/grh-compact/src/New/Columns/TwistedHeckeType.lean b/grh-compact/src/New/Columns/TwistedHeckeType.lean
-index ccae44b..e520f3c 100644
+index ccae44b..fd235bf 100644
 --- a/grh-compact/src/New/Columns/TwistedHeckeType.lean
 +++ b/grh-compact/src/New/Columns/TwistedHeckeType.lean
-@@ -237,3 +237,13 @@ lemma Columns.hasType_markOperator {P p} {D : Data P} [Fact p.Prime] [PadicPlace
+@@ -237,3 +237,24 @@ lemma Columns.hasType_markOperator {P p} {D : Data P} [Fact p.Prime] [PadicPlace
    choose γ a b using exists_mul_mem_integralAbove p (ρ x * atSplit hl k₁) (atSplit hl (j l d)⁻¹)
    choose β _ using hw'.1 (by simpa [*] using a l hpl)
    use β⁻¹; simpa [← mul_assoc, *] using b l hpl
@@ -298,11 +317,22 @@ index ccae44b..e520f3c 100644
 +  | T.isEven s}) (big : HeckeSizes T.P T.o₀ N D.k D.a (D.ceilLogM p) ℓ x y z) s : HasType ↑T.p
 +  D.integralColumns s (L.markOperator ⟨l, a⟩) ((z + (2 * (N + 2) * D.k / y) * s + y) * Module.finrank ℂ D.Column) :=
 +  Columns.hasType_markOperator L a hW T hp e t hS hc hA big.minKappa s
++
++/-- Use the least admissible depth and rank coefficients together. -/
++lemma Columns.hasType_markOperator_minCosts {P p} {D : Data P} [Fact p.Prime] [PadicPlace p] {Λ l N W ℓ x y z
++  Q} [NeZero N] (L : D.IsMarked Λ) (a : l ∈ Λ) (hW : W = (l.valuation D.E).valuationSubring)
++  (T : TwistingData N W embValRing) (hp : ¬IsUnit (T.p : embValRing)) (e : T.p = p) (t : _ ≃ Subtype
++  Q) (hS : ∀ σ, Q σ ↔ σ ∈ D.tops ∧ (inducedPlace σ = l ∨ inducedPlace σ = star l)) (hc : ∀ s x,
++  T.ι s x = ite (T.isEven s) (Φ (t s).1) ((Φ (t s)).comp conj) x) (hA : markExponent l = D.a * #{s
++  | T.isEven s}) (big : HeckeSizes T.P T.o₀ N D.k D.a (D.ceilLogM p) ℓ x y z) s : HasType ↑T.p
++  D.integralColumns s (L.markOperator ⟨l, a⟩) ((HeckeSizes.depthCost T.P N D.k D.a (D.ceilLogM p) +
++    (2 * (N + 2) * D.k / y) * s + y) * Module.finrank ℂ D.Column) :=
++  Columns.hasType_markOperator_minKappa L a hW T hp e t hS hc hA big.minDepthCost s
 diff --git a/grh-compact/src/New/TwistedHecke/Counting.lean b/grh-compact/src/New/TwistedHecke/Counting.lean
-index 42f70c4..b7cbb7f 100644
+index 42f70c4..d50268d 100644
 --- a/grh-compact/src/New/TwistedHecke/Counting.lean
 +++ b/grh-compact/src/New/TwistedHecke/Counting.lean
-@@ -165,6 +165,14 @@ def HeckeSizes (P d N k n r ℓ : ℕ) (κ y z : ℝ) := 0 < r ∧ 2 * r ≤ k 
+@@ -165,6 +165,25 @@ def HeckeSizes (P d N k n r ℓ : ℕ) (κ y z : ℝ) := 0 < r ∧ 2 * r ≤ k 
    y ∧ 2 * (N + 2) * k / y ≤ κ ∧ (y + N * (k + 1)) * k * P ^ (3 * r) + k + 2 ≤ y⁻¹ * n ∧ N * n *
    (1 / P ^ (2 * r) + r ^ 2 / (k * P)) ≤ z
  
@@ -313,6 +343,17 @@ index 42f70c4..b7cbb7f 100644
 +    HeckeSizes P d N k n r ℓ (2 * (N + 2) * k / y) y z := by
 +  rcases h with ⟨hr, hk, hκ, hy, he, hdegree, hc, hlow, hdepth, hz⟩
 +  exact ⟨hr, hk, hlow.trans hκ, hy, he, hdegree, hc, le_rfl, hdepth, hz⟩
++
++/-- The depth contribution in the Hecke size hypotheses. -/
++noncomputable def HeckeSizes.depthCost (P N k n r : ℕ) : ℝ :=
++  N * n * (1 / P ^ (2 * r) + r ^ 2 / (k * P))
++
++/-- The same Hecke sizes with the least admissible depth contribution. -/
++lemma HeckeSizes.minDepthCost {P d N k n r ℓ : ℕ} {κ y z : ℝ}
++    (h : HeckeSizes P d N k n r ℓ κ y z) :
++    HeckeSizes P d N k n r ℓ κ y (HeckeSizes.depthCost P N k n r) := by
++  rcases h with ⟨hr, hk, hκ, hy, he, hdegree, hc, hlow, hdepth, _⟩
++  exact ⟨hr, hk, hκ, hy, he, hdegree, hc, hlow, hdepth, le_rfl⟩
 +
  /-- Let K have characteristic p, a' = a + 1, and assume `HeckeSizes` with r = a', y = h. Then
  [GL_k(W) : 𝒫]·dim `TwistingData.excessCond` n a a' ⊥ h ≤ (1 + κ)·m^N, where 𝒫 is the parahoric of
