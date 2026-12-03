@@ -64,10 +64,10 @@ diff --git a/grh-compact/src/New/Columns/LocalStatement.lean b/grh-compact/src/N
    · peel hΛ.hasType_prod_markOperator_pow.2; refine ⟨_, this, fun _ _ G Q _ e _ ↦ ?_⟩
      obtain ⟨_, ⟨u, U, rfl⟩, _, ⟨v, V, rfl⟩, rfl⟩ := mem_sup.1 e
 diff --git a/grh-compact/src/New/TwistedHecke/ClassMeans.lean b/grh-compact/src/New/TwistedHecke/ClassMeans.lean
-index b0cc77b..db74e6d 100644
+index b0cc77b..6569797 100644
 --- a/grh-compact/src/New/TwistedHecke/ClassMeans.lean
 +++ b/grh-compact/src/New/TwistedHecke/ClassMeans.lean
-@@ -51,6 +51,21 @@ lemma ClassMean.eq_top_of_eval_monomial n {e d} (hd : d.IsHomogeneous e) (hW : n
+@@ -51,6 +51,49 @@ lemma ClassMean.eq_top_of_eval_monomial n {e d} (hd : d.IsHomogeneous e) (hW : n
  
  variable (σ) [IsDomain O] [CharZero O] [ValuationRing O]
  
@@ -80,16 +80,44 @@ index b0cc77b..db74e6d 100644
 +      ∀ A α β, (linSubst A (monomial β 1)).coeff α * q α =
 +        q β * (linSubst Aᵀ (monomial α 1)).coeff β := by
 +  choose q hq using fun γ ↦ iteInduction (hdiv γ) fun _ ↦ dvd_zero _
-+  use (q ·), (fun γ hγ ↦ by simpa [hγ] using hq γ), fun A α β ↦
-+    nsmul_right_injective α.degree.factorial_ne_zero
-+    (by grind [degree_eq_sum, by simpa [fockPairing, jet_eq_sum, prod_fintype, -coe_monomial] using
-+    (fockPairing_linSubst A (monomial α 1) (monomial β 1)), !congr(($(multinomial_spec ..) : O)),
-+    (Monomials.isHomogeneous_linSubst _ ⟨α, by aesop⟩).coeff_eq_zero])
++  refine ⟨q, (fun γ hγ ↦ by simpa [hγ] using hq γ), ?_⟩
++  intro A α β
++  by_cases hd : α.degree = β.degree
++  · let weight (γ : σ →₀ ℕ) : O := ∏ i : σ, ((γ i).factorial : O)
++    have hfact (γ : σ →₀ ℕ) :
++        (γ.degree.factorial : O) = weight γ * γ.multinomial := by
++      simpa only [weight, degree_eq_sum, Nat.cast_mul, Nat.cast_prod,
++        multinomial_eq_of_support_subset (Finset.subset_univ γ.support)] using
++        congrArg (fun z : ℕ ↦ (z : O)) (Nat.multinomial_spec (Finset.univ : Finset σ) γ).symm
++    have hpair : weight α * (linSubst A (monomial β 1)).coeff α =
++        (linSubst Aᵀ (monomial α 1)).coeff β * weight β := by
++      by_cases hz : (linSubst Aᵀ (monomial α 1)).coeff β = 0 <;>
++        simpa [weight, fockPairing, jet_eq_sum, prod_fintype, -coe_monomial, hz] using
++          fockPairing_linSubst A (monomial α 1) (monomial β 1)
++    have hscale : (α.multinomial : O) * q α = β.multinomial * q β := by
++      rw [← hq α, ← hq β, hd]
++    have hnz : (α.degree.factorial : O) ≠ 0 := by
++      exact_mod_cast α.degree.factorial_ne_zero
++    apply mul_left_cancel₀ hnz
++    calc
++      _ = (weight α * (linSubst A (monomial β 1)).coeff α) * ((α.multinomial : O) * q α) := by
++        rw [hfact α]
++        ring
++      _ = ((linSubst Aᵀ (monomial α 1)).coeff β * weight β) * ((β.multinomial : O) * q β) := by
++        rw [hpair, hscale]
++      _ = _ := by
++        rw [hd, hfact β]
++        ring
++  · have hβ : (linSubst A (monomial β 1)).IsHomogeneous β.degree :=
++      Monomials.isHomogeneous_linSubst A ⟨β, by aesop⟩
++    have hα : (linSubst Aᵀ (monomial α 1)).IsHomogeneous α.degree :=
++      Monomials.isHomogeneous_linSubst Aᵀ ⟨α, by aesop⟩
++    simp [hβ.coeff_eq_zero hd, hα.coeff_eq_zero (Ne.symm hd)]
 +
  /-- Let k be a prime, non-unit in a valuation domain O of characteristic zero. There are q_γ in O
  with multinomial(γ)·q_γ = k^{|σ|f} when deg γ < k^f, and coeff_α(A·x^β)q_α = q_β·coeff_β(Aᵀ·x^α) for
  all square matrices A acting by `linSubst`. -/
-@@ -63,25 +78,24 @@ lemma ClassMean.exists_invariant_diagonal_form (pp : k.Prime) (hp : ¬IsUnit (k
+@@ -63,25 +106,24 @@ lemma ClassMean.exists_invariant_diagonal_form (pp : k.Prime) (hp : ¬IsUnit (k
      grw [← (Nat.choose ..).ordProj_mul_ordCompl_eq_self, cast_mul, cast_pow, (notMem_maximalIdeal.1
        (Ideal.IsPrime.notMem_of_isCoprime_of_mem (coprime_ordCompl pp (choose_ne_zero
        le_self_add)).cast hp)).mul_right_dvd, factorization_choose_le_log, h, log_pow pp.one_lt]; lia
@@ -128,7 +156,7 @@ index b0cc77b..db74e6d 100644
    (u ∈ levi W τ) (l : Dual O _) (_ : ∀ α, ¬P (weight (x ·.1) α) → l (monomial α 1) = 0)} := by
    simp_rw [le_iff_lt_add_one]
    refine Fin.val_last (D + 1) ▸ (Fin.last _).induction ⟨0, by simp⟩ fun d ⟨κ, _, _, u, w⟩ ↦ ?_
-@@ -106,7 +120,8 @@ lemma ClassMean.exists_mean {p : ℕ} (pp : p.Prime) (hp : ¬IsUnit (p : O)) f (
+@@ -106,7 +148,8 @@ lemma ClassMean.exists_mean {p : ℕ} (pp : p.Prime) (hp : ¬IsUnit (p : O)) f (
    let N := ⨆ t, (toLin'.1.flip (Pi.single t (ite (P (∑ l, x (t l))) 1 0)) ∘ₗ S).range
    obtain ⟨m, _, q, _, hq'⟩ := iSup_le_iff.1 (le_refl N), @free_of_flat_of_isLocalRing O N _ _ _ _ _
      (Flat.flat_iff_torsion_eq_bot_of_isBezout.2 (isTorsionFree_iff_torsion_eq_bot.1 inferInstance)),
@@ -138,7 +166,7 @@ index b0cc77b..db74e6d 100644
    let K := pi fun γ : Monomials _ d ↦ (lcoeff O γ.1).smulRight (q γ.1)
    have hK α : S (K (monomial α 1)) = _ := congr(S $(by simp [K]; lia)).trans (E (q α • lcoeff O α))
    have adj := by simpa using fun a ↦ (linearMap_ext fun α ↦ ext_ring (by
-@@ -134,3 +149,20 @@ lemma ClassMean.exists_mean {p : ℕ} (pp : p.Prime) (hp : ¬IsUnit (p : O)) f (
+@@ -134,3 +177,20 @@ lemma ClassMean.exists_mean {p : ℕ} (pp : p.Prime) (hp : ¬IsUnit (p : O)) f (
        (m v ⟨·, rfl⟩) ∘ₗ K, fun α h ↦ ker_le_ker_comp _ _ (by simp [*]; grind), by simp [ρ, *]⟩) :
        N ≤ (comap ((ρ ∘ₗ K).flip.compr₂ (b.coord j)) _).map N.subtype) (b j).2)
    simp [trace_eq_matrix_trace O b, toMatrix_apply]
