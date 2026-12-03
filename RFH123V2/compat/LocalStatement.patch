@@ -1,5 +1,5 @@
 diff --git a/grh-compact/src/New/Columns/LocalStatement.lean b/grh-compact/src/New/Columns/LocalStatement.lean
-index 9d5bd0d..89a385a 100644
+index 9d5bd0d..68de4e9 100644
 --- a/grh-compact/src/New/Columns/LocalStatement.lean
 +++ b/grh-compact/src/New/Columns/LocalStatement.lean
 @@ -1,5 +1,7 @@
@@ -18,7 +18,7 @@ index 9d5bd0d..89a385a 100644
  
  variable {P} {D : Data P} {p : ℕ} [hp : Fact p.Prime] [PadicPlace p] {Λ} {ϑ : D.Twist} {Ψ}
    (H : Data.IsGoodDatum ϑ Ψ) (hQ : p.Coprime ϑ.levelNorm) {v} (hv : v ∈ Data.integralColumns) (hΛ :
-@@ -239,6 +242,19 @@ lemma Data.IsMarked.hasType_prod_markOperator_pow : HasType ↑p integralColumns
+@@ -239,6 +242,20 @@ lemma Data.IsMarked.hasType_prod_markOperator_pow : HasType ↑p integralColumns
    grw [hΛ.card_le, sum_card_fiberwise_eq_card_filter, ← le_loss, jetCeil, Nat.ceil_lt_add_one]
    gcongr ?_ * _; field; use D.le_of_hasLogBound; bound
  
@@ -32,13 +32,14 @@ index 9d5bd0d..89a385a 100644
 +  have h := HasType.prod (List.replicate D.m Λ.attach.toList).flatten
 +    (fun l _ ↦ (hΛ.hasType_markOperator_rankCoeff (D.jetCeil p) l.2).2)
 +  simp [← sum_mul, ← mul_assoc, ← mul_sum, ← Nat.cast_sum, sum_attach, -List.map_subtype] at h
-+  convert h using 1 <;> try rfl
-+  simp [sum_add_distrib, sum_const, nsmul_eq_mul, ← sum_mul, ← mul_sum] <;> ring
++  refine ⟨h.1, h.2.imp fun n ⟨hn, hidx⟩ ↦ ⟨hn.trans (le_of_eq ?_), hidx⟩⟩
++  simp only [← Nat.cast_sum]
++  ring
 +
  include H hQ hv
  
  /-- Let Ψ be good for ϑ, and p a prime prime to the primes of ϑ, p ≠ N, p ≠ d. If the column v
-@@ -296,6 +312,45 @@ lemma Data.exists_indexDvd_Bmu_divisible {β : ℤ} (hc : β < ite (p ∈ D.nons
+@@ -296,6 +313,45 @@ lemma Data.exists_indexDvd_Bmu_divisible {β : ℤ} (hc : β < ite (p ∈ D.nons
        k (D.gaugeLe_Bmu_at_N _ G r c)⟩
    have := D.hasLogUpper_of_le_of_nonneg h.1.le; have :=
      D.le_of_hasLogBound (F := 1).trans (D.le_loss p)
