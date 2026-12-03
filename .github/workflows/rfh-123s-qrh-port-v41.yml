@@ -36,7 +36,7 @@ jobs:
         with:
           repository: lsernau/grh-lean
           ref: 72fead102f663d5c7a407964a13dc0cf9d977207
-          path: compact
+          path: upstream
           sparse-checkout: grh-compact
       - uses: actions/checkout@v4
         with:
@@ -52,12 +52,13 @@ jobs:
           set -o pipefail
           mkdir -p logs
           python3 -m py_compile scripts/prepare-qrh-port-v41.py
-          python3 scripts/prepare-qrh-port-v41.py port oai compact rellich | tee logs/prepare.log
+          python3 scripts/prepare-qrh-port-v41.py port oai upstream rellich | tee logs/prepare.log
       - uses: actions/cache/restore@v4
         with:
           path: port/.lake/build
-          key: qrh-v68-435-Linux-52a5b601de62cb5d41a8e50a6c6c21ed5a018bed
+          key: qrh-v68-435-Linux-8941241a0e6ee69b8bc34700c0da3601b66b0d79
           restore-keys: |
+            qrh-v68-435-Linux-52a5b601de62cb5d41a8e50a6c6c21ed5a018bed
             qrh-v68-435-Linux-4f7c2b9ab6fe9db3acf2f05c564e876c72e496eb
             qrh-v67-435-Linux-d36e9879d48863583cf7786ada30a42c86f3083b
             qrh-v66-435-Linux-df85c2a7b1915f7d65b5c81ed88105f994bb9c4d
@@ -66,7 +67,6 @@ jobs:
             qrh-v63-435-Linux-ccd22d7dd63d049682f9fce880d3dfd0e4dbd4bb
             qrh-v62-435-Linux-25e38f61ea2a816ad346c013ae8d205dee6b50e5
             qrh-v61-435-Linux-0c39e0ff17e05630f471c4d3d7ffa80c32032e4d
-            qrh-v60-435-Linux-db823ecebf94178ea4a037273fea3c62048ee2ee
       - name: Mathlib cache
         working-directory: port
         run: lake exe cache get
@@ -209,16 +209,25 @@ jobs:
       - name: Prepare pinned final assembly environment
         run: |
           set -o pipefail
-          python3 scripts/prepare-rfh123s-final-env.py port compact 2>&1 | tee logs/final-env.log
+          python3 scripts/prepare-rfh123s-final-env.py port upstream 2>&1 | tee logs/final-env.log
+      - name: Restore the pinned compact preterminal build
+        uses: actions/cache/restore@v4
+        with:
+          path: upstream/grh-compact/.lake/build
+          key: rfh123s-lean435-preterminal-v1-72fead102f663d5c7a407964a13dc0cf9d977207-${{ runner.os }}
       - name: Build preterminal compact targets for final assembly
-        working-directory: port
+        working-directory: upstream/grh-compact
         run: |
           set -o pipefail
+          lake exe cache get 2>&1 | tee "$GITHUB_WORKSPACE/logs/final-compact-cache.log"
           lake build +Statements +New.Endgame.LongForms +New.Data.DataExist +New.Endgame.OneSidedCriterion +New.Endgame.PrimeError 2>&1 | tee "$GITHUB_WORKSPACE/logs/final-compact-build.log"
       - name: Verify the final statement and standard axioms
         run: |
           set -o pipefail
-          bash scripts/check-primeerror-v29.sh port FinalFromQRH 2>&1 | tee logs/final-assembly-run.log
+          (
+            cd port
+            lake env bash -c 'cd "$GITHUB_WORKSPACE" && bash scripts/check-primeerror-v29.sh upstream/grh-compact FinalFromQRH'
+          ) 2>&1 | tee logs/final-assembly-run.log
           grep -Eq '(^|[[:space:]])(RFH123S\.)?rh_rfh123s : RiemannZetaZerosOnLine[[:space:]]*$' logs/FinalFromQRH.log
           grep -Fq 'Terminal import exclusion: PASS' logs/FinalFromQRH.log
       - uses: actions/upload-artifact@v4
