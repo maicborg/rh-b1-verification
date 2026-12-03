@@ -187,3 +187,40 @@ index b0cc77b..f0edf8c 100644
 +  obtain ⟨q, hq, _⟩ := exists_invariant_diagonal_form (Fin k × Fin k) pp hp f
 +  refine exists_mean_of_dvd τ ι (p ^ (k ^ 2 * f)) (fun γ hγ ↦ ⟨q γ, ?_⟩) hW x P
 +  simpa [pow_two] using hq γ (hγ.trans_lt hD)
+diff --git a/grh-compact/src/New/Columns/TwistedHeckeType.lean b/grh-compact/src/New/Columns/TwistedHeckeType.lean
+index ccae44b..e520f3c 100644
+--- a/grh-compact/src/New/Columns/TwistedHeckeType.lean
++++ b/grh-compact/src/New/Columns/TwistedHeckeType.lean
+@@ -237,3 +237,13 @@ lemma Columns.hasType_markOperator {P p} {D : Data P} [Fact p.Prime] [PadicPlace
+   choose γ a b using exists_mul_mem_integralAbove p (ρ x * atSplit hl k₁) (atSplit hl (j l d)⁻¹)
+   choose β _ using hw'.1 (by simpa [*] using a l hpl)
+   use β⁻¹; simpa [← mul_assoc, *] using b l hpl
++
++/-- Use the least coefficient allowed by the same Hecke size hypotheses. -/
++lemma Columns.hasType_markOperator_minKappa {P p} {D : Data P} [Fact p.Prime] [PadicPlace p] {Λ l N W ℓ x y z
++  Q} [NeZero N] (L : D.IsMarked Λ) (a : l ∈ Λ) (hW : W = (l.valuation D.E).valuationSubring)
++  (T : TwistingData N W embValRing) (hp : ¬IsUnit (T.p : embValRing)) (e : T.p = p) (t : _ ≃ Subtype
++  Q) (hS : ∀ σ, Q σ ↔ σ ∈ D.tops ∧ (inducedPlace σ = l ∨ inducedPlace σ = star l)) (hc : ∀ s x,
++  T.ι s x = ite (T.isEven s) (Φ (t s).1) ((Φ (t s)).comp conj) x) (hA : markExponent l = D.a * #{s
++  | T.isEven s}) (big : HeckeSizes T.P T.o₀ N D.k D.a (D.ceilLogM p) ℓ x y z) s : HasType ↑T.p
++  D.integralColumns s (L.markOperator ⟨l, a⟩) ((z + (2 * (N + 2) * D.k / y) * s + y) * Module.finrank ℂ D.Column) :=
++  Columns.hasType_markOperator L a hW T hp e t hS hc hA big.minKappa s
+diff --git a/grh-compact/src/New/TwistedHecke/Counting.lean b/grh-compact/src/New/TwistedHecke/Counting.lean
+index 42f70c4..b7cbb7f 100644
+--- a/grh-compact/src/New/TwistedHecke/Counting.lean
++++ b/grh-compact/src/New/TwistedHecke/Counting.lean
+@@ -165,6 +165,14 @@ def HeckeSizes (P d N k n r ℓ : ℕ) (κ y z : ℝ) := 0 < r ∧ 2 * r ≤ k 
+   y ∧ 2 * (N + 2) * k / y ≤ κ ∧ (y + N * (k + 1)) * k * P ^ (3 * r) + k + 2 ≤ y⁻¹ * n ∧ N * n *
+   (1 / P ^ (2 * r) + r ^ 2 / (k * P)) ≤ z
+ 
++/-- The lower endpoint for the excess-dimension coefficient is admissible
++whenever the original Hecke sizes are admissible. -/
++lemma HeckeSizes.minKappa {P d N k n r ℓ : ℕ} {κ y z : ℝ}
++    (h : HeckeSizes P d N k n r ℓ κ y z) :
++    HeckeSizes P d N k n r ℓ (2 * (N + 2) * k / y) y z := by
++  rcases h with ⟨hr, hk, hκ, hy, he, hdegree, hc, hlow, hdepth, hz⟩
++  exact ⟨hr, hk, hlow.trans hκ, hy, he, hdegree, hc, le_rfl, hdepth, hz⟩
++
+ /-- Let K have characteristic p, a' = a + 1, and assume `HeckeSizes` with r = a', y = h. Then
+ [GL_k(W) : 𝒫]·dim `TwistingData.excessCond` n a a' ⊥ h ≤ (1 + κ)·m^N, where 𝒫 is the parahoric of
+ `twoBlock` a' and m counts degree-n monomials in k variables.

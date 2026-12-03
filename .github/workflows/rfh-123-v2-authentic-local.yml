@@ -80,6 +80,8 @@ jobs:
           #print axioms Data.exists_indexDvd_Bmu_divisible
           #print axioms ClassMean.exists_invariant_diagonal_form_of_dvd
           #print axioms ClassMean.exists_mean_of_dvd
+          #print axioms HeckeSizes.minKappa
+          #print axioms Columns.hasType_markOperator_minKappa
           LEAN
           python3 - <<'PY'
           import re
@@ -133,14 +135,16 @@ jobs:
               "Data.exists_indexDvd_Bmu_divisible",
               "ClassMean.exists_invariant_diagonal_form_of_dvd",
               "ClassMean.exists_mean_of_dvd",
+              "HeckeSizes.minKappa",
+              "Columns.hasType_markOperator_minKappa",
           ):
               audit = re.search(
-                  rf"'{re.escape(declaration)}' depends on axioms: \[([^\]]*)\]",
+                  rf"'{re.escape(declaration)}' (?:depends on axioms: \[([^\]]*)\]|does not depend on any axioms)",
                   log,
               )
               if not audit:
                   raise SystemExit(f"Missing axiom audit for {declaration}")
-              axioms = {name.strip() for name in audit[1].split(",")}
+              axioms = {name.strip() for name in (audit[1] or "").split(",") if name.strip()}
               if not axioms <= {"propext", "Classical.choice", "Quot.sound"}:
                   raise SystemExit(f"Unexpected axioms for {declaration}: {axioms}")
               print(audit[0])
