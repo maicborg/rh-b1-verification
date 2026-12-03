@@ -64,7 +64,7 @@ diff --git a/grh-compact/src/New/Columns/LocalStatement.lean b/grh-compact/src/N
    · peel hΛ.hasType_prod_markOperator_pow.2; refine ⟨_, this, fun _ _ G Q _ e _ ↦ ?_⟩
      obtain ⟨_, ⟨u, U, rfl⟩, _, ⟨v, V, rfl⟩, rfl⟩ := mem_sup.1 e
 diff --git a/grh-compact/src/New/TwistedHecke/ClassMeans.lean b/grh-compact/src/New/TwistedHecke/ClassMeans.lean
-index b0cc77b..6569797 100644
+index b0cc77b..f0edf8c 100644
 --- a/grh-compact/src/New/TwistedHecke/ClassMeans.lean
 +++ b/grh-compact/src/New/TwistedHecke/ClassMeans.lean
 @@ -51,6 +51,49 @@ lemma ClassMean.eq_top_of_eval_monomial n {e d} (hd : d.IsHomogeneous e) (hW : n
@@ -109,9 +109,9 @@ index b0cc77b..6569797 100644
 +        rw [hd, hfact β]
 +        ring
 +  · have hβ : (linSubst A (monomial β 1)).IsHomogeneous β.degree :=
-+      Monomials.isHomogeneous_linSubst A ⟨β, by aesop⟩
++      Monomials.isHomogeneous_linSubst A ⟨β, by simp [degree_eq_sum]⟩
 +    have hα : (linSubst Aᵀ (monomial α 1)).IsHomogeneous α.degree :=
-+      Monomials.isHomogeneous_linSubst Aᵀ ⟨α, by aesop⟩
++      Monomials.isHomogeneous_linSubst Aᵀ ⟨α, by simp [degree_eq_sum]⟩
 +    simp [hβ.coeff_eq_zero hd, hα.coeff_eq_zero (Ne.symm hd)]
 +
  /-- Let k be a prime, non-unit in a valuation domain O of characteristic zero. There are q_γ in O
