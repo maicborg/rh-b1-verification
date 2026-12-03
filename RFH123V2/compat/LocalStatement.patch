@@ -1,4 +1,5 @@
 diff --git a/grh-compact/src/New/Columns/LocalStatement.lean b/grh-compact/src/New/Columns/LocalStatement.lean
+index 9d5bd0d..89a385a 100644
 --- a/grh-compact/src/New/Columns/LocalStatement.lean
 +++ b/grh-compact/src/New/Columns/LocalStatement.lean
 @@ -1,5 +1,7 @@
@@ -9,7 +10,7 @@ diff --git a/grh-compact/src/New/Columns/LocalStatement.lean b/grh-compact/src/N
  
  /-! Scaled Hecke operators repair divisibility at inert primes pairing tops. Each lift may lose
  divisibility at an inert prime p pairing two tops, but outside a sparse set of p the chain regains
-@@ -32,6 +34,7 @@
+@@ -32,6 +34,7 @@ Explicit bound for all conjugates of the untwisted chain of lifts. Chain of lift
  predicted p-power on a submodule of small index. -/
  
  open Polynomial Finset Gf Kernel Module Parameters Real Submodule
@@ -17,7 +18,27 @@ diff --git a/grh-compact/src/New/Columns/LocalStatement.lean b/grh-compact/src/N
  
  variable {P} {D : Data P} {p : ℕ} [hp : Fact p.Prime] [PadicPlace p] {Λ} {ϑ : D.Twist} {Ψ}
    (H : Data.IsGoodDatum ϑ Ψ) (hQ : p.Coprime ϑ.levelNorm) {v} (hv : v ∈ Data.integralColumns) (hΛ :
-@@ -296,6 +299,45 @@
+@@ -239,6 +242,19 @@ lemma Data.IsMarked.hasType_prod_markOperator_pow : HasType ↑p integralColumns
+   grw [hΛ.card_le, sum_card_fiberwise_eq_card_filter, ← le_loss, jetCeil, Nat.ceil_lt_add_one]
+   gcongr ?_ * _; field; use D.le_of_hasLogBound; bound
+ 
++/-- Sum the depth, rank and constant index costs over all occurrences of marked operators. -/
++lemma Data.IsMarked.hasType_prod_markOperator_pow_addends :
++  HasType ↑p integralColumns (D.jetCeil p)
++    ((Λ.attach.toList.map hΛ.markOperator).prod ^ D.m)
++    ((D.m * (128 * (∑ l ∈ Λ, (D.markExponent l : ℝ)) * (D.logB / (D.m * p))) +
++      D.m * #Λ * (D.markRankCoeff p * D.jetCeil p) +
++      D.m * #Λ * D.x ^ 40) * finrank ℂ D.Column) := by
++  have h := HasType.prod (List.replicate D.m Λ.attach.toList).flatten
++    (fun l _ ↦ (hΛ.hasType_markOperator_rankCoeff (D.jetCeil p) l.2).2)
++  simp [← sum_mul, ← mul_assoc, ← mul_sum, ← Nat.cast_sum, sum_attach, -List.map_subtype] at h
++  convert h using 1 <;> try rfl
++  simp [sum_add_distrib, sum_const, nsmul_eq_mul, ← sum_mul, ← mul_sum] <;> ring
++
+ include H hQ hv
+ 
+ /-- Let Ψ be good for ϑ, and p a prime prime to the primes of ϑ, p ≠ N, p ≠ d. If the column v
+@@ -296,6 +312,45 @@ lemma Data.exists_indexDvd_Bmu_divisible {β : ℤ} (hc : β < ite (p ∈ D.nons
        k (D.gaugeLe_Bmu_at_N _ G r c)⟩
    have := D.hasLogUpper_of_le_of_nonneg h.1.le; have :=
      D.le_of_hasLogBound (F := 1).trans (D.le_loss p)
@@ -63,6 +84,77 @@ diff --git a/grh-compact/src/New/Columns/LocalStatement.lean b/grh-compact/src/N
    obtain ⟨Λ, hΛ⟩ | s := (em _).imp (D.exists_isMarked h.1) (mul_collisionSum_le_loss h)
    · peel hΛ.hasType_prod_markOperator_pow.2; refine ⟨_, this, fun _ _ G Q _ e _ ↦ ?_⟩
      obtain ⟨_, ⟨u, U, rfl⟩, _, ⟨v, V, rfl⟩, rfl⟩ := mem_sup.1 e
+diff --git a/grh-compact/src/New/Columns/MarkedPrimeType.lean b/grh-compact/src/New/Columns/MarkedPrimeType.lean
+index 5433d45..f60c49a 100644
+--- a/grh-compact/src/New/Columns/MarkedPrimeType.lean
++++ b/grh-compact/src/New/Columns/MarkedPrimeType.lean
+@@ -9,13 +9,17 @@ namespace Data
+ 
+ open Finset ZMod Nat Columns Parameters RingHom Module Real IsLocalization AtPrime
+ 
++/-- The rank coefficient for the orbit of letters at the prime p. -/
++noncomputable def markRankCoeff (D : Data P) (p : ℕ) : ℝ :=
++  2 * (orderOf (D.placeOfInt (-p) ^ D.o₀ p) + 2) * D.k / D.x ^ 40
++
+ /-- For Λ marked at p, l in Λ and any s, the operator p^{A_l}T_{l,𝔯} (`Data.IsMarked.markOperator`)
+-keeps the integral columns and is onto modulo p^s up to an index of exponent at most (128A_l log
+-b/(mp) + s/x^14 + x^40)·dim(columns) (`HasType`). -/
+-theorem IsMarked.hasType_markOperator {P p} {D : Data P} [h₀ : Fact p.Prime] [PadicPlace p] {Λ}
++keeps the integral columns with index bounded using the rank coefficient of its actual orbit. -/
++theorem IsMarked.hasType_markOperator_rankCoeff {P p} {D : Data P} [h₀ : Fact p.Prime] [PadicPlace p] {Λ}
+     (hΛ : D.IsMarked Λ) s {l} (hl : l ∈ Λ) :
++  D.markRankCoeff p ≤ 1 / D.x ^ 14 ∧
+   HasType ↑p D.integralColumns s (hΛ.markOperator ⟨l, hl⟩) ((128 * D.markExponent l *
+-  (D.logB / (D.m * p)) + 1 / D.x ^ 14 * s + D.x ^ 40) * finrank ℂ D.Column) := by
++  (D.logB / (D.m * p)) + D.markRankCoeff p * s + D.x ^ 40) * finrank ℂ D.Column) := by
+   obtain ⟨hL, -, hd, hx⟩ := hΛ.2 ⟨l, hl⟩; set d := D.o₀ p; let c := D.placeOfInt (-p) ^ d
+   obtain ⟨hs, ⟨τ, _, e⟩, ⟨z, hz⟩, hm, h', _, _, _, _, hN, hu : ¬IsUnit (p : embValRing), hW, r0⟩ :=
+     (hΛ.2 ⟨l, hl⟩).m_dvd_orderOf, hΛ.3 l hl, (Complex.isSquare p).exists_sq, hΛ.p_mem hl,
+@@ -53,15 +57,32 @@ theorem IsMarked.hasType_markOperator {P p} {D : Data P} [h₀ : Fact p.Prime] [
+     D.a * #{s | T.isEven s} := by rw [markExponent, ← card_image_of_injective _ hi]; congr; grind
+   have e := card_add_card_compl {s | T.isEven s}
+   rw [@card_equiv _ _ _ᶜ {s | T.isEven s} (.addRight 1) (by simp [T.isEven_succ]), ZMod.card] at e
+-  apply Columns.hasType_markOperator hΛ hl hW T hu rfl (.ofInjective t hi) hS (by tauto) A (⟨r0,
+-    D.nat_le_of_hasLogBound, D.le_of_hasLogBound, D.le_of_hasLogBound, e, ?_, D.le_of_hasLogBound,
+-    D.le_of_hasLogBound, ?_, mul_le_mul (mod_cast by nlinarith) ?_ ?_ ?_⟩ : HeckeSizes (p ^ d) ..)
+-  grw [← (by lia : 3 * 3 ≤ p), mul_pow, mul_pow, ← pow_add, e, ← pow_mul, le_self_add.trans_eq e]
+-  rify; grw [← exp_one_lt_three.le, exp_one_pow, ← hN, ← le_of_dvd (orderOf_pos _) hs,
+-    ← (D.le_of_hasLogBound : D.logB * 2 ≤ D.m)]; use D.lt_of_hasLogBound
+-  grw [p.cast_pow, hΛ.4.1,
+-    @le_exp_of_log_le ((_ ^ d) ^ _) (D.logB / 2) (by simpa using D.le_of_hasLogBound)]
+-  use D.le_of_hasLogBound
+-  grw (transparency := default) [← le_pow hd.pos, ← (lt_two_mul_self r0).nat_succ_le, pow_succ,
+-    ← p.cast_pow, ← le_pow_clog h₀.1.one_lt]
+-  field_simp; use D.le_of_hasLogBound; all_goals bound [D.le_m, h₀.1.pos]
++  have big : HeckeSizes (p ^ d) d (orderOf c) D.k D.a (D.ceilLogM p)
++      #{s | T.isEven s} (1 / D.x ^ 14) (D.x ^ 40)
++      (128 * D.markExponent l * (D.logB / (D.m * p))) := by
++    refine ⟨r0, D.nat_le_of_hasLogBound, D.le_of_hasLogBound, D.le_of_hasLogBound, e,
++      ?_, D.le_of_hasLogBound, D.le_of_hasLogBound, ?_, mul_le_mul (mod_cast by nlinarith) ?_ ?_ ?_⟩
++    grw [← (by lia : 3 * 3 ≤ p), mul_pow, mul_pow, ← pow_add, e, ← pow_mul, le_self_add.trans_eq e]
++    rify; grw [← exp_one_lt_three.le, exp_one_pow, ← hN, ← le_of_dvd (orderOf_pos _) hs,
++      ← (D.le_of_hasLogBound : D.logB * 2 ≤ D.m)]; use D.lt_of_hasLogBound
++    grw [p.cast_pow, hΛ.4.1,
++      @le_exp_of_log_le ((_ ^ d) ^ _) (D.logB / 2) (by simpa using D.le_of_hasLogBound)]
++    use D.le_of_hasLogBound
++    grw (transparency := default) [← le_pow hd.pos, ← (lt_two_mul_self r0).nat_succ_le, pow_succ,
++      ← p.cast_pow, ← le_pow_clog h₀.1.one_lt]
++    field_simp; use D.le_of_hasLogBound; all_goals bound [D.le_m, h₀.1.pos]
++  refine ⟨?_, ?_⟩
++  · rcases big with ⟨_, _, _, _, _, _, _, hκ, _, _⟩
++    simpa [markRankCoeff, c, d] using hκ
++  · simpa [markRankCoeff, c, d] using
++      Columns.hasType_markOperator_minKappa hΛ hl hW T hu rfl (.ofInjective t hi) hS
++        (by tauto) A big s
++
++/-- The uniform index estimate for a marked operator. -/
++theorem IsMarked.hasType_markOperator {P p} {D : Data P} [h₀ : Fact p.Prime] [PadicPlace p] {Λ}
++    (hΛ : D.IsMarked Λ) s {l} (hl : l ∈ Λ) :
++  HasType ↑p D.integralColumns s (hΛ.markOperator ⟨l, hl⟩) ((128 * D.markExponent l *
++  (D.logB / (D.m * p)) + 1 / D.x ^ 14 * s + D.x ^ 40) * finrank ℂ D.Column) := by
++  obtain ⟨hκ, h, l₀, hl₀, hidx⟩ := hΛ.hasType_markOperator_rankCoeff s hl
++  refine ⟨h, l₀, hl₀.trans ?_, hidx⟩
++  gcongr <;> exact hκ
 diff --git a/grh-compact/src/New/TwistedHecke/ClassMeans.lean b/grh-compact/src/New/TwistedHecke/ClassMeans.lean
 index b0cc77b..f0edf8c 100644
 --- a/grh-compact/src/New/TwistedHecke/ClassMeans.lean

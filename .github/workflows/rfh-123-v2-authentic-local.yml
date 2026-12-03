@@ -82,6 +82,8 @@ jobs:
           #print axioms ClassMean.exists_mean_of_dvd
           #print axioms HeckeSizes.minKappa
           #print axioms Columns.hasType_markOperator_minKappa
+          #print axioms Data.IsMarked.hasType_markOperator_rankCoeff
+          #print axioms Data.IsMarked.hasType_prod_markOperator_pow_addends
           LEAN
           python3 - <<'PY'
           import re
@@ -137,6 +139,8 @@ jobs:
               "ClassMean.exists_mean_of_dvd",
               "HeckeSizes.minKappa",
               "Columns.hasType_markOperator_minKappa",
+              "Data.IsMarked.hasType_markOperator_rankCoeff",
+              "Data.IsMarked.hasType_prod_markOperator_pow_addends",
           ):
               audit = re.search(
                   rf"'{re.escape(declaration)}' (?:depends on axioms: \[([^\]]*)\]|does not depend on any axioms)",
