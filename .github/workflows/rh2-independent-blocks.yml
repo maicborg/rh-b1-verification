@@ -1,0 +1,153 @@
+name: RH4 independent row and compact blocks
+on:
+  push:
+    branches: [audit/rh2-independent]
+    paths: ['.github/workflows/rh2-independent-blocks.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  blocks:
+    if: github.ref == 'refs/heads/audit/rh2-independent'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        block: [row, compact]
+    env:
+      AUDIT_BLOCK: ${{ matrix.block }}
+    steps:
+      - name: Recover authenticated frozen source inventory
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence inventory source
+          curl --fail --silent --show-error --location --retry 3 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/15774594321/zip" \
+            -o inventory.zip
+          echo '29769ecc27bad14f3cf9a5938eca75c12d78d6195b51012da44595528117281c  inventory.zip' | sha256sum -c
+          unzip -q inventory.zip -d inventory
+          (cd inventory && sha256sum -c SHA256SUMS)
+          tar --zstd -xf inventory/source.tar.zst -C source
+          (cd source && sha256sum --quiet -c sources.sha256)
+          cp inventory/{SHA256SUMS,producer.json,graph.json,sources.sha256,lean-toolchain,lake-manifest.json} evidence/
+          python3 - <<'PY' | tee evidence/pins.log
+          import json, pathlib, os
+          p=pathlib.Path('source')
+          g=json.loads((p/'graph.json').read_text())
+          assert g['pins']['candidate'][1]=='ef0fd8c1632206856f8fa4efefb3e84405e98eed'
+          assert g['pins']['port'][1]=='127b50e33f6033e2147921167a117af96d9ba4ea'
+          assert g['lean']=='eb6cafb7290e8bd5f2937522d8d804f58f02bafc'
+          assert g['mathlib']=='56a005855ea17e0b0958f73ec801ae140b0a1679'
+          assert (p/'lean-toolchain').read_text().strip()=='leanprover/lean4:v4.35.0'
+          manifest=json.loads((p/'lake-manifest.json').read_text())
+          assert next(x for x in manifest['packages'] if x['name']=='mathlib')['rev']==g['mathlib']
+          seen=set()
+          external=set()
+          def visit(m):
+              if m in seen: return
+              seen.add(m)
+              for d in g['edges'][m]:
+                  if d in g['edges']: visit(d)
+                  else: external.add(d)
+          roots = {'row':['OAI.NumberTheory.DirichletL.Hecke.RowClosure'], 'compact':['Statements','New.Endgame.LongForms','New.Data.DataExist','New.Endgame.OneSidedCriterion','New.Endgame.PrimeError']}[os.environ['AUDIT_BLOCK']]
+          for root in roots: visit(root)
+          if os.environ['AUDIT_BLOCK']=='row': assert len(seen)==324, len(seen)
+          pathlib.Path('evidence/targets.txt').write_text('\n'.join(roots)+'\n')
+          pathlib.Path('evidence/local-modules.txt').write_text('\n'.join(sorted(seen))+'\n')
+          mathlib=sorted(x for x in external if x.startswith('Mathlib.'))
+          assert mathlib, external
+          pathlib.Path('evidence/mathlib-imports.txt').write_text('\n'.join(mathlib)+'\n')
+          assert not any(p.rglob('*.olean'))
+          print(json.dumps({'pins':g['pins'],'lean':g['lean'],'mathlib':g['mathlib'],'local':sorted(seen),'external':sorted(external)},indent=2))
+          PY
+      - name: Install pinned Lean
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Official Mathlib cache only and verify checkout pins
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          lean --version | tee ../evidence/lean-version.log
+          grep -F 'eb6cafb7290e' ../evidence/lean-version.log
+          lake --version | tee ../evidence/lake-version.log
+          df -h . | tee ../evidence/disk-before.log
+          mapfile -t imports < ../evidence/mathlib-imports.txt
+          lake exe cache get "${imports[@]}" 2>&1 | tee ../evidence/mathlib-cache.log
+          cmp lake-manifest.json ../evidence/lake-manifest.json
+          python3 - <<'PY' | tee ../evidence/dependency-pins.log
+          import json, pathlib, subprocess
+          for p in json.loads(pathlib.Path('lake-manifest.json').read_text())['packages']:
+              if p['type']!='git': continue
+              actual=subprocess.check_output(['git','-C','.lake/packages/'+p['name'],'rev-parse','HEAD'],text=True).strip()
+              assert actual==p['rev'], (p['name'],actual,p['rev'])
+              print(p['name'],actual)
+          PY
+          test ! -d .lake/build/lib/lean/OAI
+          test ! -d .lake/build/lib/lean/New
+          test ! -d .lake/build/lib/lean/Lib
+      - name: Rebuild block from authenticated sources
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t roots < ../evidence/targets.txt
+          for i in "${!roots[@]}"; do roots[$i]="+${roots[$i]}"; done
+          lake build "${roots[@]}" 2>&1 | tee ../evidence/block-build.log
+          (sha256sum --quiet -c sources.sha256)
+          python3 - <<'PY'
+          import os,pathlib
+          p=pathlib.Path('../evidence')
+          root=p.joinpath('targets.txt').read_text().splitlines()
+          if os.environ['AUDIT_BLOCK']=='row':
+              ns='OAI.SevenEighths.HeckeRowClosure.'
+              names=[ns+x for x in ('rowTwist_periodic','rowTwist_nonzero_unit','exists_row_character_with_conductor','exists_primitive_row')]
+          else:
+              names=['Data.integral_forms_long','Data.exists_family_covolumeSq_le','exists_data','entireL_ne_zero_of_primeError_le','primeError_eq_sum','isPolar_primeError']
+          p.joinpath('audit-names.txt').write_text('\n'.join(names)+'\n')
+          pathlib.Path('BlockAudit.lean').write_text(''.join('import '+x+'\n' for x in root)+''.join('#print axioms '+x+'\n' for x in names))
+          PY
+          cp BlockAudit.lean ../evidence/
+          lake env lean BlockAudit.lean 2>&1 | tee ../evidence/block-axioms.log
+          python3 - <<'PY' | tee ../evidence/verdict.log
+          import pathlib,re
+          p=pathlib.Path('../evidence')
+          expected=p.joinpath('audit-names.txt').read_text().splitlines()
+          s=p.joinpath('block-axioms.log').read_text()
+          a=re.findall(r"^'(.+)' depends on axioms: \[([^\]]*)\]",s,re.M)
+          assert [x[0] for x in a]==expected, (a,expected)
+          allowed={'propext','Classical.choice','Quot.sound'}
+          for name,axioms in a:
+              assert {x.strip() for x in axioms.split(',') if x.strip()}<=allowed,(name,axioms)
+          print('INDEPENDENT BLOCK PASS',len(a), 'declarations')
+          PY
+          df -h . | tee ../evidence/disk-after.log
+      - name: Package independent compiled checkpoint
+        if: success()
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f ../evidence/verdict.log
+          tar --sort=name -I 'zstd -T2 -3' -cf ../evidence/local-build.tar.zst .lake/build
+          (cd ../evidence && sha256sum local-build.tar.zst sources.sha256 graph.json block-build.log block-axioms.log > checkpoint.sha256)
+          printf '%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$AUDIT_BLOCK" > ../evidence/checkpoint-producer.txt
+      - name: Persist independent evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rh4-independent-${{ matrix.block }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
