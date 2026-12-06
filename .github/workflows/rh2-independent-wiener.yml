@@ -1,0 +1,124 @@
+name: RH4 independent Wiener pilot
+on:
+  push:
+    branches: [audit/rh2-independent]
+    paths: ['.github/workflows/rh2-independent-wiener.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  wiener:
+    if: github.ref == 'refs/heads/audit/rh2-independent'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Recover authenticated frozen source inventory
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence inventory source
+          curl --fail --silent --show-error --location --retry 3 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/15774594321/zip" \
+            -o inventory.zip
+          echo '29769ecc27bad14f3cf9a5938eca75c12d78d6195b51012da44595528117281c  inventory.zip' | sha256sum -c
+          unzip -q inventory.zip -d inventory
+          (cd inventory && sha256sum -c SHA256SUMS)
+          tar --zstd -xf inventory/source.tar.zst -C source
+          (cd source && sha256sum --quiet -c sources.sha256)
+          cp inventory/{SHA256SUMS,producer.json,graph.json,sources.sha256,lean-toolchain,lake-manifest.json} evidence/
+          python3 - <<'PY' | tee evidence/pins.log
+          import json, pathlib
+          p=pathlib.Path('source')
+          g=json.loads((p/'graph.json').read_text())
+          assert g['pins']['candidate'][1]=='ef0fd8c1632206856f8fa4efefb3e84405e98eed'
+          assert g['pins']['port'][1]=='127b50e33f6033e2147921167a117af96d9ba4ea'
+          assert g['lean']=='eb6cafb7290e8bd5f2937522d8d804f58f02bafc'
+          assert g['mathlib']=='56a005855ea17e0b0958f73ec801ae140b0a1679'
+          assert (p/'lean-toolchain').read_text().strip()=='leanprover/lean4:v4.35.0'
+          manifest=json.loads((p/'lake-manifest.json').read_text())
+          assert next(x for x in manifest['packages'] if x['name']=='mathlib')['rev']==g['mathlib']
+          seen=set()
+          external=set()
+          def visit(m):
+              if m in seen: return
+              seen.add(m)
+              for d in g['edges'][m]:
+                  if d in g['edges']: visit(d)
+                  else: external.add(d)
+          visit('PrimeNumberTheoremAnd.Wiener')
+          assert len(seen)==6, seen
+          mathlib=sorted(x for x in external if x.startswith('Mathlib.'))
+          assert mathlib, external
+          pathlib.Path('evidence/wiener-mathlib-imports.txt').write_text('\n'.join(mathlib)+'\n')
+          assert not any(p.rglob('*.olean'))
+          print(json.dumps({'pins':g['pins'],'lean':g['lean'],'mathlib':g['mathlib'],'local':sorted(seen),'external':sorted(external)},indent=2))
+          PY
+      - name: Install pinned Lean
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Official Mathlib cache only and verify checkout pins
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          lean --version | tee ../evidence/lean-version.log
+          grep -F 'eb6cafb7290e' ../evidence/lean-version.log
+          lake --version | tee ../evidence/lake-version.log
+          df -h . | tee ../evidence/disk-before.log
+          mapfile -t imports < ../evidence/wiener-mathlib-imports.txt
+          lake exe cache get "${imports[@]}" 2>&1 | tee ../evidence/mathlib-cache.log
+          cmp lake-manifest.json ../evidence/lake-manifest.json
+          python3 - <<'PY' | tee ../evidence/dependency-pins.log
+          import json, pathlib, subprocess
+          for p in json.loads(pathlib.Path('lake-manifest.json').read_text())['packages']:
+              if p['type']!='git': continue
+              actual=subprocess.check_output(['git','-C','.lake/packages/'+p['name'],'rev-parse','HEAD'],text=True).strip()
+              assert actual==p['rev'], (p['name'],actual,p['rev'])
+              print(p['name'],actual)
+          PY
+          test ! -d .lake/build/lib/lean/PrimeNumberTheoremAnd
+      - name: Rebuild Wiener from source and inspect axioms
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          lake build +PrimeNumberTheoremAnd.Wiener 2>&1 | tee ../evidence/wiener-build.log
+          cat > WienerAudit.lean <<'LEAN'
+          import PrimeNumberTheoremAnd.Wiener
+          #print axioms prelim_decay_2
+          #print axioms prelim_decay_3
+          #print axioms decay_alt
+          #print axioms WienerIkeharaInterval_discrete'
+          #print axioms WienerIkeharaTheorem'
+          LEAN
+          cp WienerAudit.lean ../evidence/
+          lake env lean WienerAudit.lean 2>&1 | tee ../evidence/wiener-axioms.log
+          python3 - <<'PY' | tee ../evidence/verdict.log
+          import pathlib,re
+          s=pathlib.Path('../evidence/wiener-axioms.log').read_text()
+          a=re.findall(r"depends on axioms: \[([^\]]*)\]",s)
+          assert len(a)==5, a
+          sets=[{v.strip() for v in x.split(',') if v.strip()} for x in a]
+          assert all('sorryAx' in x for x in sets[:3]), sets
+          allowed={'propext','Classical.choice','Quot.sound'}
+          assert all(x<=allowed for x in sets[3:]), sets
+          print('WIENER PILOT PASS: three positive sentinels, two clean final theorems')
+          print('Scope: Wiener only; not a certification of RFH123S.rh_rfh123s')
+          PY
+          df -h . | tee ../evidence/disk-after.log
+      - name: Persist independent evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rh4-independent-wiener-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          retention-days: 90
+          if-no-files-found: error
