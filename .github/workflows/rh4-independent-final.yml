@@ -1,0 +1,253 @@
+name: RH4 independent QRH and final RFH
+on:
+  push:
+    branches: [audit/rh2-independent]
+    paths: ['.github/workflows/rh4-independent-final.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  final:
+    if: github.ref == 'refs/heads/audit/rh2-independent'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - name: Recover authenticated frozen source inventory
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence inventory source
+          curl --fail --silent --show-error --location --retry 3 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/15774594321/zip" \
+            -o inventory.zip
+          echo '29769ecc27bad14f3cf9a5938eca75c12d78d6195b51012da44595528117281c  inventory.zip' | sha256sum -c
+          unzip -q inventory.zip -d inventory
+          (cd inventory && sha256sum -c SHA256SUMS)
+          tar --zstd -xf inventory/source.tar.zst -C source
+          (cd source && sha256sum --quiet -c sources.sha256)
+          cp inventory/{SHA256SUMS,producer.json,graph.json,sources.sha256,lean-toolchain,lake-manifest.json} evidence/
+          python3 - <<'PY' | tee evidence/pins.log
+          import json, pathlib, os
+          p=pathlib.Path('source')
+          g=json.loads((p/'graph.json').read_text())
+          assert g['pins']['candidate'][1]=='ef0fd8c1632206856f8fa4efefb3e84405e98eed'
+          assert g['pins']['port'][1]=='127b50e33f6033e2147921167a117af96d9ba4ea'
+          assert g['lean']=='eb6cafb7290e8bd5f2937522d8d804f58f02bafc'
+          assert g['mathlib']=='56a005855ea17e0b0958f73ec801ae140b0a1679'
+          assert (p/'lean-toolchain').read_text().strip()=='leanprover/lean4:v4.35.0'
+          manifest=json.loads((p/'lake-manifest.json').read_text())
+          assert next(x for x in manifest['packages'] if x['name']=='mathlib')['rev']==g['mathlib']
+          seen=set()
+          external=set()
+          def visit(m):
+              if m in seen: return
+              seen.add(m)
+              for d in g['edges'][m]:
+                  if d in g['edges']: visit(d)
+                  else: external.add(d)
+          roots = ['PrimeNumberTheoremAnd.Wiener','OAI.NumberTheory.DirichletL.Detector.FinalAssemblyUnconditional','RFH123S.FinalFromQRH']
+          for root in roots: visit(root)
+          pathlib.Path('evidence/targets.txt').write_text('\n'.join(roots)+'\n')
+          pathlib.Path('evidence/local-modules.txt').write_text('\n'.join(sorted(seen))+'\n')
+          mathlib=sorted(x for x in external if (x=='Mathlib' or x.startswith('Mathlib.')))
+          assert mathlib, external
+          pathlib.Path('evidence/mathlib-imports.txt').write_text('\n'.join(mathlib)+'\n')
+          assert not any(p.rglob('*.olean'))
+          print(json.dumps({'pins':g['pins'],'lean':g['lean'],'mathlib':g['mathlib'],'local':sorted(seen),'external':sorted(external)},indent=2))
+          PY
+      - name: Install pinned Lean
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Official Mathlib cache only and verify checkout pins
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          lean --version | tee ../evidence/lean-version.log
+          grep -F 'eb6cafb7290e' ../evidence/lean-version.log
+          lake --version | tee ../evidence/lake-version.log
+          df -h . | tee ../evidence/disk-before.log
+          mapfile -t imports < ../evidence/mathlib-imports.txt
+          lake exe cache get "${imports[@]}" 2>&1 | tee ../evidence/mathlib-cache.log
+          cmp lake-manifest.json ../evidence/lake-manifest.json
+          python3 - <<'PY' | tee ../evidence/dependency-pins.log
+          import json, pathlib, subprocess
+          for p in json.loads(pathlib.Path('lake-manifest.json').read_text())['packages']:
+              if p['type']!='git': continue
+              actual=subprocess.check_output(['git','-C','.lake/packages/'+p['name'],'rev-parse','HEAD'],text=True).strip()
+              assert actual==p['rev'], (p['name'],actual,p['rev'])
+              print(p['name'],actual)
+          PY
+          test ! -d .lake/build/lib/lean/OAI
+          test ! -d .lake/build/lib/lean/New
+          test ! -d .lake/build/lib/lean/Lib
+      - name: Authenticate independent checkpoints and merge without overwrite
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p checkpoints
+          fetch() {
+            local block="$1" id="$2" digest="$3"
+            curl --fail --silent --show-error --location --retry 3 \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" \
+              -o "checkpoints/$block.zip"
+            echo "$digest  checkpoints/$block.zip" | sha256sum -c
+          }
+          fetch compact 16012087228 9724d37b7981417fd630dca64cfff695527655b7762cc4f059ba7f6c43cfe753
+          fetch row 16007130269 b2908756d8b48dd5ff6ff61c4ea69c3c430d32f8a0b987db8769092982f01ab6
+          python3 - <<'PY' | tee evidence/checkpoint-admission.log
+          import pathlib,zipfile,stat,subprocess,tarfile,hashlib,shutil,json
+          P=pathlib.Path
+          specs={
+            'compact':('dffb544a8fecdb2fbd6fde878939ff3fcfafba20','47692532858','1','compact',6),
+            'row':('353613906dc5546ee162d88ce813ac2b767a57ff','47692442389','1','row',4)}
+          graph=json.loads(P('inventory/graph.json').read_text())
+          def closure(roots):
+              seen=set()
+              def visit(m):
+                  if m in seen: return
+                  seen.add(m)
+                  for d in graph['edges'][m]:
+                      if d in graph['edges']: visit(d)
+              for m in roots: visit(m)
+              return seen
+          final=closure(P('evidence/targets.txt').read_text().splitlines())
+          checked={}
+          for block,(sha,run,attempt,label,n) in specs.items():
+              dest=P('checkpoints')/block
+              dest.mkdir()
+              with zipfile.ZipFile(P('checkpoints')/(block+'.zip')) as z:
+                  seen=set()
+                  for member in z.infolist():
+                      q=pathlib.PurePosixPath(member.filename)
+                      assert not q.is_absolute() and '..' not in q.parts and q.parts and '\\' not in member.filename
+                      assert q not in seen; seen.add(q)
+                      assert not stat.S_ISLNK(member.external_attr>>16)
+                  z.extractall(dest)
+              assert (dest/'checkpoint-producer.txt').read_text().splitlines()==[sha,run,attempt,label]
+              for f in ('sources.sha256','graph.json','lake-manifest.json','lean-toolchain'):
+                  assert (dest/f).read_bytes()==(P('inventory')/f).read_bytes(),(block,f)
+              required={'local-build.tar.zst','sources.sha256','graph.json','block-build.log','block-axioms.log'}
+              lines=(dest/'checkpoint.sha256').read_text().splitlines()
+              assert len(lines)==len(required)
+              assert {line.split()[1] for line in lines}==required
+              subprocess.run(['sha256sum','-c','checkpoint.sha256'],cwd=dest,check=True)
+              assert (dest/'verdict.log').read_text().strip()==f'INDEPENDENT BLOCK PASS {n} declarations'
+              expected=closure((dest/'targets.txt').read_text().splitlines())
+              assert expected==set((dest/'local-modules.txt').read_text().splitlines())
+              checked[block]=expected
+              out=dest/'unpacked'; out.mkdir()
+              proc=subprocess.Popen(['zstd','-dc',str(dest/'local-build.tar.zst')],stdout=subprocess.PIPE)
+              seen=set()
+              with tarfile.open(fileobj=proc.stdout,mode='r|') as t:
+                  for m in t:
+                      q=pathlib.PurePosixPath(m.name)
+                      assert not q.is_absolute() and '..' not in q.parts and q.parts[:2]==('.lake','build'),m.name
+                      assert m.isfile() or m.isdir(),m.name
+                      assert q not in seen,m.name
+                      seen.add(q)
+                      t.extract(m,out,filter='data')
+              assert proc.wait()==0
+              print('AUTHENTICATED',block,len(expected),'local modules')
+          print('Final closure',len(final),'residual before merge',len(final-checked['compact']-checked['row']))
+          dst=P('source/.lake/build')
+          def hashes(p):
+              with p.open('rb') as f: return hashlib.file_digest(f,'sha256').hexdigest()
+          def files(root):
+              return {p.relative_to(root):p for p in root.rglob('*') if p.is_file()}
+          def merge(src):
+              incoming=files(src); existing=files(dst)
+              conflicts=[str(p) for p in incoming.keys()&existing.keys() if hashes(incoming[p])!=hashes(existing[p])]
+              if conflicts: return conflicts
+              for rel,p in incoming.items():
+                  if rel in existing: continue
+                  target=dst/rel; target.parent.mkdir(parents=True,exist_ok=True)
+                  shutil.copy2(p,target)
+              return []
+          compact=P('checkpoints/compact/unpacked/.lake/build')
+          row=P('checkpoints/row/unpacked/.lake/build')
+          conflicts=merge(compact)
+          assert not conflicts,('unexpected preexisting compact conflict',conflicts[:20])
+          conflicts=merge(row)
+          if conflicts:
+              print('ROW CHECKPOINT NOT MERGED: overlapping bytes differ; rebuild row via QRH from frozen sources.',len(conflicts))
+              P('evidence/row-collisions.txt').write_text('\n'.join(sorted(conflicts))+'\n')
+          else:
+              print('ROW CHECKPOINT MERGED: all overlapping files identical')
+          shutil.rmtree(P('checkpoints'))
+          PY
+          df -h . | tee evidence/disk-after-restore.log
+      - name: Rebuild Wiener and full QRH producer from authenticated sources
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          lake build +PrimeNumberTheoremAnd.Wiener +OAI.NumberTheory.DirichletL.Detector.FinalAssemblyUnconditional 2>&1 | tee ../evidence/qrh-build.log
+          sha256sum --quiet -c sources.sha256
+          cat > QRHIndependentAudit.lean <<'LEAN'
+          import OAI.NumberTheory.DirichletL.Detector.FinalAssemblyUnconditional
+          import PrimeNumberTheoremAnd.Wiener
+          #print axioms OAI.SevenEighths.ProbeFinalAssemblyUnconditional.dirichlet_nonzero
+          #print axioms WienerIkeharaInterval_discrete'
+          #print axioms WienerIkeharaTheorem'
+          LEAN
+          cp QRHIndependentAudit.lean ../evidence/
+          lake env lean QRHIndependentAudit.lean 2>&1 | tee ../evidence/qrh-axioms.log
+          python3 - <<'PY'
+          import pathlib,re
+          s=pathlib.Path('../evidence/qrh-axioms.log').read_text()
+          a=re.findall(r"^'(.+)' depends on axioms: \[([^\]]*)\]",s,re.M)
+          assert [x[0] for x in a]==['OAI.SevenEighths.ProbeFinalAssemblyUnconditional.dirichlet_nonzero',"WienerIkeharaInterval_discrete'","WienerIkeharaTheorem'"],a
+          for n,v in a: assert {x.strip() for x in v.split(',') if x.strip()}<={'propext','Classical.choice','Quot.sound'},(n,v)
+          PY
+      - name: Rebuild RFH and certify exact Mathlib statement
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          lake build +RFH123S.FinalFromQRH 2>&1 | tee ../evidence/rfh-build.log
+          sha256sum --quiet -c sources.sha256
+          cat > RFHIndependentAudit.lean <<'LEAN'
+          import RFH123S.FinalFromQRH
+          example : _root_.RiemannHypothesis := RFH123S.rh_rfh123s
+          #print axioms OAI.SevenEighths.ProbeFinalAssemblyUnconditional.dirichlet_nonzero
+          #print axioms RFH123S.entireL_ne_zero_qrh_v33
+          #print axioms RFH123S.uniformPrimeError_of_qrh
+          #print axioms RFH123S.polylogPrimeWindows_of_uniformPrimeError
+          #print axioms RFH123S.qrhTail_of_uniformPrimeError
+          #print axioms RFH123S.rh_of_qrh_halfplane
+          #print axioms RFH123S.rh_rfh123s
+          LEAN
+          cp RFHIndependentAudit.lean ../evidence/
+          lake env lean RFHIndependentAudit.lean 2>&1 | tee ../evidence/rfh-axioms.log
+          python3 - <<'PY' | tee ../evidence/verdict.log
+          import pathlib,re
+          p=pathlib.Path('../evidence')
+          names=re.findall(r'^#print axioms (.+)$',p.joinpath('RFHIndependentAudit.lean').read_text(),re.M)
+          a=re.findall(r"^'(.+)' depends on axioms: \[([^\]]*)\]",p.joinpath('rfh-axioms.log').read_text(),re.M)
+          assert [x[0] for x in a]==names,(a,names)
+          for n,v in a: assert {x.strip() for x in v.split(',') if x.strip()}<={'propext','Classical.choice','Quot.sound'},(n,v)
+          print('INDEPENDENT FINAL KERNEL AUDIT PASS',len(a),'declarations; exact Mathlib RiemannHypothesis')
+          PY
+          df -h . | tee ../evidence/disk-after.log
+      - name: Persist final independent evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rh4-independent-final-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
