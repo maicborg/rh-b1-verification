@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        group: [html, audit, qrh, compact, upstream, lean, pins]
+        group: [export1, export2, evidence]
     steps:
       - uses: actions/checkout@v4
       - name: Verify OIDC identity claims (non-secret metadata only)
@@ -37,4 +37,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GROUP: ${{ matrix.group }}
-        run: python3 archive/rfh_archive_to_aruba.py
+        run: python3 archive/rfh_archive_supplement_20261208.py
