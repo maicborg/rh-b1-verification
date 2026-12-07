@@ -18,6 +18,21 @@ jobs:
         group: [html, audit, qrh, compact, upstream, lean, pins]
     steps:
       - uses: actions/checkout@v4
+      - name: Verify OIDC identity claims (non-secret metadata only)
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os,json,urllib.request,urllib.parse,base64,time
+          u=os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"]
+          u+=("&" if "?" in u else "?")+urllib.parse.urlencode({"audience":"rfh-aruba-20261207"})
+          req=urllib.request.Request(u,headers={"Authorization":"Bearer "+os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]})
+          with urllib.request.urlopen(req,timeout=30) as f: token=json.load(f)["value"]
+          payload=token.split(".")[1]
+          c=json.loads(base64.urlsafe_b64decode(payload+"="*(-len(payload)%4)))
+          names=["iss","aud","sub","repository_id","repository_owner_id","ref","workflow_ref","event_name","iat","exp","nbf"]
+          print(json.dumps({k:c.get(k) for k in names},sort_keys=True))
+          print("runner unix time",int(time.time()))
+          PY
       - name: Transfer exact archive objects and verify server receipts
         env:
           GH_TOKEN: ${{ github.token }}
