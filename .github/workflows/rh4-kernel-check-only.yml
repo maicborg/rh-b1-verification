@@ -1,0 +1,83 @@
+name: RH4 kernel replay from authenticated export
+on:
+  push:
+    branches: [audit/rh2-independent]
+    paths: ['.github/workflows/rh4-kernel-check-only.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  check:
+    if: github.ref == 'refs/heads/audit/rh2-independent'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        checker: [con-ron, con-leche, nanoda]
+    steps:
+      - name: Recover authenticated existing proof export
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p exports
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16102265917/zip" -o proof.zip
+          echo '89d5965967f94363d7e6b26f908bfcf7760037b694f8d856c00c073e67070249  proof.zip' | sha256sum -c
+          unzip -q proof.zip -d exports
+          rm proof.zip
+      - name: Check frozen exports with pinned toolchain
+        shell: bash
+        env:
+          CHECKER: ${{ matrix.checker }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          cd exports
+          sha256sum -c COMPRESSED-SHA256SUMS
+          zstd -d --rm challenge.ndjson.zst solution.ndjson.zst
+          sha256sum -c SHA256SUMS
+          cp SHA256SUMS ../evidence/
+          cd ..
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          export PATH="$HOME/.elan/bin:$PATH"
+          elan toolchain install leanprover/lean4:v4.35.0
+          lean +leanprover/lean4:v4.35.0 --version | tee evidence/lean-version.log
+          grep -F 'eb6cafb7290e8' evidence/lean-version.log
+          bin="$(lean +leanprover/lean4:v4.35.0 --print-prefix)/bin"
+          export PATH="$bin:$PATH"
+          if [[ "$CHECKER" == nanoda ]]; then command -v nanoda_bin; else command -v "$CHECKER"; fi
+          sudo apt-get update -qq
+          sudo apt-get install -y bubblewrap
+          "$bin/lake" --version
+          free -h | tee evidence/memory.log
+          df -h . | tee evidence/disk.log
+          python3 - <<'PY'
+          import json,os,pathlib
+          k=os.environ['CHECKER']
+          cmd=['nanoda_bin'] if k=='nanoda' else [k]
+          pathlib.Path('comparator.json').write_text(json.dumps({
+            'challenge_module':'RH4Challenge','solution_module':'RH4Solution',
+            'theorem_names':['rh4_exact_mathlib'],
+            'permitted_axioms':['propext','Classical.choice','Quot.sound'],
+            'external_kernels':{k:cmd}},indent=2))
+          PY
+          cp comparator.json evidence/
+          export LEAN_ABORT_ON_PANIC=1
+          /usr/bin/time -v "$bin/lake" comparator --config comparator.json \
+            --challenge-from-export exports/challenge.ndjson --solution-from-export exports/solution.ndjson \
+            2>&1 | tee evidence/comparator.log
+          grep -F "$CHECKER kernel accepts the solution" evidence/comparator.log
+          grep -F 'Your solution is okay!' evidence/comparator.log
+          printf 'INDEPENDENT KERNEL PASS %s\n' "$CHECKER" | tee evidence/verdict.log
+      - name: Persist checker evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rh4-kernel-${{ matrix.checker }}-${{ github.run_id }}
+          path: evidence/
+          retention-days: 90
+          if-no-files-found: error
