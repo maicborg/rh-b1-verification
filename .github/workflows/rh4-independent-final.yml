@@ -212,12 +212,68 @@ jobs:
           assert [x[0] for x in a]==['OAI.SevenEighths.ProbeFinalAssemblyUnconditional.dirichlet_nonzero',"WienerIkeharaInterval_discrete'","WienerIkeharaTheorem'"],a
           for n,v in a: assert {x.strip() for x in v.split(',') if x.strip()}<={'propext','Classical.choice','Quot.sound'},(n,v)
           PY
+      - name: Preserve complete independent QRH checkpoint
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ../qrh-checkpoint
+          tar --sort=name -I 'zstd -T2 -3' -cf ../qrh-checkpoint/local-build.tar.zst .lake/build
+          cp ../evidence/{sources.sha256,graph.json,lake-manifest.json,lean-toolchain,qrh-axioms.log,qrh-build.log} ../qrh-checkpoint/
+          (cd ../qrh-checkpoint && sha256sum local-build.tar.zst sources.sha256 graph.json lake-manifest.json lean-toolchain qrh-axioms.log qrh-build.log > checkpoint.sha256)
+          printf '%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" qrh > ../qrh-checkpoint/checkpoint-producer.txt
+      - name: Persist complete independent QRH checkpoint
+        uses: actions/upload-artifact@v4
+        with:
+          name: rh4-independent-qrh-${{ github.run_id }}-${{ github.run_attempt }}
+          path: qrh-checkpoint/
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
       - name: Rebuild RFH and certify exact Mathlib statement
         working-directory: source
         shell: bash
         run: |
           set -euo pipefail
-          lake build +RFH123S.FinalFromQRH 2>&1 | tee ../evidence/rfh-build.log
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path('.')
+          graph=json.loads((p/'graph.json').read_text())
+          edges=graph['edges']
+          seen=set()
+          order=[]
+          def visit(m):
+              if m in seen: return
+              seen.add(m)
+              for d in edges[m]:
+                  if d.startswith('RFH123S.'): visit(d)
+              order.append(m)
+          visit('RFH123S.FinalFromQRH')
+          assert len(order)==53 and set(order)=={m for m in edges if m.startswith('RFH123S.')}
+          assert order[-1]=='RFH123S.FinalFromQRH'
+          assert 'RFH123S.Baseline' not in order and 'New.Main' not in edges
+          pathlib.Path('../evidence/rfh-order.txt').write_text('\n'.join(order)+'\n')
+          direct=sorted({d for m in order for d in edges[m] if d in edges and not d.startswith('RFH123S.')})
+          pathlib.Path('../evidence/rfh-external-local-targets.txt').write_text('\n'.join(direct)+'\n')
+          PY
+          mapfile -t roots < ../evidence/rfh-external-local-targets.txt
+          for i in "${!roots[@]}"; do roots[$i]="+${roots[$i]}"; done
+          lake build "${roots[@]}" 2>&1 | tee ../evidence/rfh-external-build.log
+          mkdir -p ../evidence/rfh-modules .lake/build/lib/lean/RFH123S
+          lake env bash -c '
+            set -euo pipefail
+            export LEAN_PATH="$PWD/.lake/build/lib/lean:${LEAN_PATH:-}"
+            while IFS= read -r module; do
+              stem="${module//./\/}"
+              mkdir -p "$(dirname ".lake/build/lib/lean/$stem.olean")"
+              echo "=== $module ==="
+              log="../evidence/rfh-modules/$module.log"
+              lean --tstack=400000 -DmaxHeartbeats=4000000 -DmaxSynthPendingDepth=3 -R "$PWD" -o ".lake/build/lib/lean/$stem.olean" "$stem.lean" 2>&1 | tee "$log"
+              if grep -Eq "declaration uses .sorry.|sorryAx" "$log"; then exit 1; fi
+              test -s ".lake/build/lib/lean/$stem.olean"
+            done < ../evidence/rfh-order.txt
+          ' 2>&1 | tee ../evidence/rfh-build.log
+          grep -Fq 'Terminal import exclusion: PASS' ../evidence/rfh-modules/RFH123S.FinalFromQRH.log
           sha256sum --quiet -c sources.sha256
           cat > RFHIndependentAudit.lean <<'LEAN'
           import RFH123S.FinalFromQRH
@@ -231,7 +287,7 @@ jobs:
           #print axioms RFH123S.rh_rfh123s
           LEAN
           cp RFHIndependentAudit.lean ../evidence/
-          lake env lean RFHIndependentAudit.lean 2>&1 | tee ../evidence/rfh-axioms.log
+          lake env bash -c 'export LEAN_PATH="$PWD/.lake/build/lib/lean:${LEAN_PATH:-}"; lean --tstack=400000 -DmaxHeartbeats=4000000 -DmaxSynthPendingDepth=3 -R "$PWD" RFHIndependentAudit.lean' 2>&1 | tee ../evidence/rfh-axioms.log
           python3 - <<'PY' | tee ../evidence/verdict.log
           import pathlib,re
           p=pathlib.Path('../evidence')
