@@ -1,0 +1,25 @@
+name: RFH permanent private archive on Aruba
+on:
+  push:
+    branches: [archive/rfh123s-20261207]
+    paths: ['.github/workflows/rfh-archive-to-aruba.yml']
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+jobs:
+  transfer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        group: [html, audit, qrh, compact, upstream, lean, pins]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Transfer exact archive objects and verify server receipts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GROUP: ${{ matrix.group }}
+        run: python3 archive/rfh_archive_to_aruba.py
