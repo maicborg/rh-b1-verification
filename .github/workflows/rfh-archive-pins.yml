@@ -1,0 +1,171 @@
+name: RFH pinned source and toolchain preservation
+on:
+  push:
+    branches: [archive/rfh123s-20261207]
+    paths: ['.github/workflows/rfh-archive-pins.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [rfh, upstream, lake, lean, evidence]
+    steps:
+      - name: Collect exact pinned files
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GROUP: ${{ matrix.group }}
+        run: |
+          set -euo pipefail
+          mkdir -p snapshot bundle
+          get_repo() {
+            local name="$1" url="$2" rev="$3"
+            local dest="snapshot/$name/checkout"
+            mkdir -p "$dest"
+            git -C "$dest" init -q
+            git -C "$dest" remote add origin "$url"
+            git -C "$dest" fetch --no-tags --depth=1 origin "$rev"
+            git -C "$dest" checkout --detach "$rev"
+            test "$(git -C "$dest" rev-parse HEAD)" = "$rev"
+            git -C "$dest" submodule update --init --recursive --depth 1
+            git -C "$dest" ls-tree -r HEAD > "snapshot/$name/tree.txt"
+            git -C "$dest" submodule status --recursive > "snapshot/$name/submodules.txt"
+            git -C "$dest" status --porcelain --untracked-files=all > "snapshot/$name/status.txt"
+            test ! -s "snapshot/$name/status.txt"
+            git -C "$dest" fsck --full > "snapshot/$name/fsck.log" 2>&1
+            printf '%s\t%s\t%s\n' "$name" "$url" "$rev" >> snapshot/PINS.tsv
+          }
+          if [[ "$GROUP" == rfh ]]; then
+            get_repo candidate https://github.com/maicborg/rh-b1-verification.git ef0fd8c1632206856f8fa4efefb3e84405e98eed
+            get_repo audit https://github.com/maicborg/rh-b1-verification.git 448a3e0c548a2137f647b91074e15197c6103c7c
+            git clone --mirror https://github.com/maicborg/rh-b1-verification.git snapshot/rfh-history.git
+            git --git-dir=snapshot/rfh-history.git show-ref > snapshot/rfh-history-refs.txt
+            git --git-dir=snapshot/rfh-history.git fsck --full > snapshot/rfh-history-fsck.log 2>&1
+          elif [[ "$GROUP" == upstream ]]; then
+            get_repo OpenAI https://github.com/openai/math.git 4eaee87548250b2682affda7d05d947c05554bae
+            get_repo Alpoge https://github.com/lsernau/grh-lean.git 72fead102f663d5c7a407964a13dc0cf9d977207
+            get_repo PNT https://github.com/AlexKontorovich/PrimeNumberTheoremAnd.git 127b50e33f6033e2147921167a117af96d9ba4ea
+            get_repo Rellich https://github.com/abenenson/rellich-kondrachov.git 70f85d4c1bf99c6e7d61e8be4daa6f3664d08d23
+          elif [[ "$GROUP" == lake ]]; then
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/15774594321/zip" -o source.zip
+            echo '29769ecc27bad14f3cf9a5938eca75c12d78d6195b51012da44595528117281c  source.zip' | sha256sum -c -
+            unzip -p source.zip lake-manifest.json > snapshot/lake-manifest.json
+            jq -r '.packages[] | [.name,.url,.rev] | @tsv' snapshot/lake-manifest.json > packages.tsv
+            while IFS=$'\t' read -r name url rev; do
+              [[ "$name" =~ ^[A-Za-z0-9_-]+$ && "$url" == https://github.com/* && "$rev" =~ ^[0-9a-f]{40}$ ]]
+              get_repo "$name" "$url" "$rev"
+            done < packages.tsv
+          elif [[ "$GROUP" == lean ]]; then
+            get_repo lean4 https://github.com/leanprover/lean4.git eb6cafb7290e8bd5f2937522d8d804f58f02bafc
+            gh api repos/leanprover/lean4/releases/tags/v4.35.0 > snapshot/lean-release.json
+            asset="$(jq -er '.assets[] | select(.name=="lean-4.35.0-linux.tar.zst") | .browser_download_url' snapshot/lean-release.json)"
+            curl -fsSL --retry 3 "$asset" -o snapshot/lean-4.35.0-linux.tar.zst
+            sha256sum snapshot/lean-4.35.0-linux.tar.zst > snapshot/lean-release.sha256
+            mkdir -p lean-test
+            tar --zstd -xf snapshot/lean-4.35.0-linux.tar.zst -C lean-test
+            bin="$(find lean-test -type f -path '*/bin/lean' | head -1)"
+            test -n "$bin"
+            "$bin" --version | tee snapshot/lean-version.txt
+            grep -F 'eb6cafb7290e8bd5f2937522d8d804f58f02bafc' snapshot/lean-version.txt
+            rm -rf lean-test
+          elif [[ "$GROUP" == evidence ]]; then
+            for id in 47057819950 47057820109 47210556903 47691689663 47692442389 47692532858 47709267795 47769646488 47867805074; do
+              mkdir -p "snapshot/$id"
+              gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" > "snapshot/$id/run.json"
+              gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" --slurp > "snapshot/$id/jobs.json"
+              gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts?per_page=100" --slurp > "snapshot/$id/artifacts.json"
+              if curl -fLsS --retry 3 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$id/logs" -o "snapshot/$id/logs.zip"; then
+                unzip -tq "snapshot/$id/logs.zip"
+              else
+                rm -f "snapshot/$id/logs.zip"
+                echo "Original GitHub job log endpoint unavailable" > "snapshot/$id/LOGS-MISSING.txt"
+              fi
+            done
+          fi
+          (cd snapshot && find . -type f -print0 | sort -z | xargs -0 sha256sum) > bundle/FILES-SHA256
+          tar --sort=name -cf - snapshot | zstd -3 -T0 -o payload.tar.zst
+          sha256sum payload.tar.zst > bundle/ORIGINAL-SHA256
+          stat -c%s payload.tar.zst > bundle/ORIGINAL-SIZE
+          split -b 400M -d -a 2 payload.tar.zst bundle/part-
+          (cd bundle && sha256sum part-* > SHA256SUMS)
+          test "$(find bundle -name 'part-*' | wc -l)" -le 8
+          cat bundle/part-* | sha256sum | grep -F "$(cut -d' ' -f1 bundle/ORIGINAL-SHA256)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rfh-pins-${{ matrix.group }}-manifest
+          path: |
+            bundle/FILES-SHA256
+            bundle/SHA256SUMS
+            bundle/ORIGINAL-SHA256
+            bundle/ORIGINAL-SIZE
+          retention-days: 90
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        if: ${{ hashFiles('bundle/part-00') != '' }}
+        with:
+          name: rfh-pins-${{ matrix.group }}-part-00
+          path: bundle/part-00
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ hashFiles('bundle/part-01') != '' }}
+        with:
+          name: rfh-pins-${{ matrix.group }}-part-01
+          path: bundle/part-01
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ hashFiles('bundle/part-02') != '' }}
+        with:
+          name: rfh-pins-${{ matrix.group }}-part-02
+          path: bundle/part-02
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ hashFiles('bundle/part-03') != '' }}
+        with:
+          name: rfh-pins-${{ matrix.group }}-part-03
+          path: bundle/part-03
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ hashFiles('bundle/part-04') != '' }}
+        with:
+          name: rfh-pins-${{ matrix.group }}-part-04
+          path: bundle/part-04
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ hashFiles('bundle/part-05') != '' }}
+        with:
+          name: rfh-pins-${{ matrix.group }}-part-05
+          path: bundle/part-05
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ hashFiles('bundle/part-06') != '' }}
+        with:
+          name: rfh-pins-${{ matrix.group }}-part-06
+          path: bundle/part-06
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ hashFiles('bundle/part-07') != '' }}
+        with:
+          name: rfh-pins-${{ matrix.group }}-part-07
+          path: bundle/part-07
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
