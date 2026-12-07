@@ -1,0 +1,100 @@
+name: RH4 kernel replay isolated container
+on:
+  push:
+    branches: [audit/rh2-independent]
+    paths: ['.github/workflows/rh4-kernel-container.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  check:
+    if: github.ref == 'refs/heads/audit/rh2-independent'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        checker: [con-ron, con-leche, nanoda]
+    steps:
+      - name: Recover authenticated complete proof export
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p exports evidence
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16103689782/zip" -o proof.zip
+          echo '1a9233e38e2b9442593064300d20021d1ca2aa7a84dd8f016139a41dc7266d51  proof.zip' | sha256sum -c | tee evidence/artifact.sha256
+          unzip -q proof.zip -d exports
+          rm proof.zip
+          cd exports
+          sha256sum -c COMPRESSED-SHA256SUMS
+          zstd -d --rm challenge.ndjson.zst solution.ndjson.zst
+          sha256sum -c SHA256SUMS
+          cp SHA256SUMS ../evidence/
+      - name: Install original toolchain and prepare clean checker container
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          export PATH="$HOME/.elan/bin:$PATH"
+          elan toolchain install leanprover/lean4:v4.35.0
+          lean +leanprover/lean4:v4.35.0 --version | tee evidence/lean-version.log
+          grep -F 'eb6cafb7290e8bd5f2937522d8d804f58f02bafc' evidence/lean-version.log
+          leanroot="$(lean +leanprover/lean4:v4.35.0 --print-prefix)"
+          printf 'LEANROOT=%s\n' "$leanroot" >> "$GITHUB_ENV"
+          docker pull ubuntu:24.04
+          base="$(docker image inspect ubuntu:24.04 --format '{{index .RepoDigests 0}}')"
+          printf '%s\n' "$base" | tee evidence/container-base.txt
+          mkdir -p checker-image
+          printf 'FROM %s\nRUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates time && rm -rf /var/lib/apt/lists/*\n' "$base" > checker-image/Dockerfile
+          docker build -t rh4-checker:local checker-image
+          docker image inspect rh4-checker:local --format '{{.Id}}' | tee evidence/container-image.txt
+          sha256sum "$leanroot"/bin/{lake,leanchecker,con-ron,con-leche,nanoda_bin} > evidence/checker-binaries.sha256
+      - name: Run trusted comparator over read-only data in networkless container
+        shell: bash
+        env:
+          CHECKER: ${{ matrix.checker }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,os,pathlib
+          k=os.environ['CHECKER']
+          cmd=['/opt/lean/bin/nanoda_bin'] if k=='nanoda' else ['/opt/lean/bin/'+k]
+          pathlib.Path('exports/comparator.json').write_text(json.dumps({
+            'challenge_module':'RH4Challenge','solution_module':'RH4Solution',
+            'theorem_names':['rh4_exact_mathlib'],
+            'permitted_axioms':['propext','Classical.choice','Quot.sound'],
+            'external_kernels':{k:cmd}},indent=2))
+          PY
+          cp exports/comparator.json evidence/
+          chmod -R a+rX exports
+          opts=(--rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges
+            --user 65534:65534 --tmpfs /tmp:rw,nosuid,nodev,size=256m --workdir /tmp
+            --mount "type=bind,src=$LEANROOT,dst=/opt/lean,readonly"
+            --mount "type=bind,src=$PWD/exports,dst=/proof,readonly"
+            --env PATH=/opt/lean/bin:/usr/bin:/bin --env HOME=/tmp
+            --env LEAN_ABORT_ON_PANIC=1)
+          docker run "${opts[@]}" rh4-checker:local /bin/sh -ec 'id; test ! -w /proof; test ! -w /opt/lean; test ! -e /var/run/docker.sock; /opt/lean/bin/lean --version; /opt/lean/bin/lake --version; command -v git' | tee evidence/isolation-preflight.log
+          free -h | tee evidence/memory.log
+          df -h . | tee evidence/disk.log
+          # Outer container replaces bwrap, which the hosted runner cannot initialize.
+          # Comparator still checks equality, permitted axioms and both kernels.
+          /usr/bin/time -v docker run "${opts[@]}" rh4-checker:local /opt/lean/bin/lake comparator \
+            --inadvisably-no-sandbox --config /proof/comparator.json \
+            --challenge-from-export /proof/challenge.ndjson --solution-from-export /proof/solution.ndjson \
+            2>&1 | tee evidence/comparator.log
+          grep -F "$CHECKER kernel accepts the solution" evidence/comparator.log
+          grep -F 'Lean default kernel accepts the solution' evidence/comparator.log
+          grep -F 'Your solution is okay!' evidence/comparator.log
+          printf 'INDEPENDENT KERNEL PASS %s (outer container isolation)\n' "$CHECKER" | tee evidence/verdict.log
+      - name: Persist checker evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rh4-kernel-isolated-${{ matrix.checker }}-${{ github.run_id }}
+          path: evidence/
+          retention-days: 90
+          if-no-files-found: error
