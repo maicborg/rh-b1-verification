@@ -1,4 +1,4 @@
-name: RFH declaration dependency audit
+name: RFH exact declaration dependency closure
 on:
   push:
     branches: [archive/rfh123s-20261207]
@@ -9,7 +9,7 @@ permissions:
 jobs:
   audit:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
       - name: Recover authenticated archived proof
@@ -20,28 +20,13 @@ jobs:
           p="$(find restore -name solution.ndjson.zst -type f)"
           zstd -d "$p" -o solution.ndjson
           echo 'aa26d3ba1f2eea069e54ee9c5e65b6fda5aaeda07639acfb8bad784fd4234a95  solution.ndjson' | sha256sum -c
-      - name: Inspect exact exporter schema and inventory
+      - name: Traverse exact expression and declaration graph
         run: |
           set -euo pipefail
-          python3 - <<'PY'
-          import json,collections,pathlib
-          counts=collections.Counter(); examples={}; targets=[]
-          with open('solution.ndjson') as f:
-              for i,line in enumerate(f,1):
-                  obj=json.loads(line)
-                  key=tuple(sorted(obj)) if isinstance(obj,dict) else type(obj).__name__
-                  counts[str(key)]+=1
-                  if str(key) not in examples: examples[str(key)]=obj
-                  if 'rh_rfh123s' in line or 'rh4_exact_mathlib' in line:
-                      if len(targets)<100: targets.append({'line':i,'record':obj})
-          result={'record_counts':dict(counts),'examples':examples,'target_records':targets}
-          pathlib.Path('evidence/export-schema.json').write_text(json.dumps(result,ensure_ascii=False,indent=2))
-          print(json.dumps({'record_counts':dict(counts),'examples':{k:str(v)[:1200] for k,v in examples.items()},'targets':[(x['line'],str(x['record'])[:500]) for x in targets]},ensure_ascii=False))
-          assert targets, 'No target names found; inspect export encoding'
-          PY
+          python3 archive/rfh_decl_dependencies.py 2>&1 | tee evidence/dependency-run.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: rfh-dependency-schema-${{ github.run_id }}
+          name: rfh-dependency-closure-${{ github.run_id }}
           path: evidence/
           retention-days: 90
