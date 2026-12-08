@@ -1,0 +1,241 @@
+name: RFH compiled declaration provenance and exact type comparison
+on:
+  push:
+    branches: [archive/rfh123s-20261207]
+    paths: ['.github/workflows/rfh-compiled-provenance-20261208.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compiled:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - name: Recover authenticated sources, graph and QRH checkpoint
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p inventory source graph evidence checkpoint
+          get_artifact() {
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$1/zip" -o "$2"
+            echo "$3  $2" | sha256sum -c
+          }
+          get_artifact 15774594321 inventory.zip 29769ecc27bad14f3cf9a5938eca75c12d78d6195b51012da44595528117281c
+          unzip -q inventory.zip -d inventory
+          (cd inventory && sha256sum -c SHA256SUMS)
+          tar --zstd -xf inventory/source.tar.zst -C source
+          (cd source && sha256sum --quiet -c sources.sha256)
+          get_artifact 16147729967 graph.zip 440f4254f2b29e789aa795cb9c863425c0483e28bdd711f85a2a044e6fa92587
+          unzip -p graph.zip RFH123S_rh_rfh123s-syntactic.jsonl > graph/closure.jsonl || {
+            p="$(unzip -Z1 graph.zip | grep -E '(^|/)RFH123S_rh_rfh123s-syntactic.jsonl$')"
+            test "$(printf '%s\n' "$p" | wc -l)" = 1
+            unzip -p graph.zip "$p" > graph/closure.jsonl
+          }
+          rm graph.zip inventory.zip
+          cp inventory/{graph.json,sources.sha256,lake-manifest.json,lean-toolchain} evidence/
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path('source')
+          g=json.loads((p/'graph.json').read_text())
+          assert g['pins']['candidate'][1]=='ef0fd8c1632206856f8fa4efefb3e84405e98eed'
+          assert g['mathlib']=='56a005855ea17e0b0958f73ec801ae140b0a1679'
+          assert g['lean']=='eb6cafb7290e8bd5f2937522d8d804f58f02bafc'
+          assert (p/'lean-toolchain').read_text().strip()=='leanprover/lean4:v4.35.0'
+          rows=[json.loads(l) for l in open('graph/closure.jsonl')]
+          assert len(rows)==237858 and len({r['name'] for r in rows})==237858
+          assert sum(r['prefix_class']=='RFH123S' for r in rows)==213
+          edges=g['edges']; seen=set();order=[]
+          def visit(m):
+              if m in seen:return
+              seen.add(m)
+              for d in edges[m]:
+                  if d.startswith('RFH123S.'):visit(d)
+              order.append(m)
+          visit('RFH123S.FinalFromQRH')
+          assert len(order)==53 and set(order)=={m for m in edges if m.startswith('RFH123S.')}
+          pathlib.Path('evidence/rfh-order.txt').write_text('\n'.join(order)+'\n')
+          direct=sorted({d for m in order for d in edges[m] if d in edges and not d.startswith('RFH123S.')})
+          pathlib.Path('evidence/rfh-external-local-targets.txt').write_text('\n'.join(direct)+'\n')
+          ext=set()
+          seen=set()
+          def closure(m):
+              if m in seen:return
+              seen.add(m)
+              for d in edges[m]:
+                  if d in edges:closure(d)
+                  else:ext.add(d)
+          for m in ('PrimeNumberTheoremAnd.Wiener','OAI.NumberTheory.DirichletL.Detector.FinalAssemblyUnconditional','RFH123S.FinalFromQRH'):closure(m)
+          mathlib=sorted(m for m in ext if m=='Mathlib' or m.startswith('Mathlib.'))
+          assert mathlib
+          pathlib.Path('evidence/mathlib-imports.txt').write_text('\n'.join(mathlib)+'\n')
+          PY
+          get_artifact 16040294402 checkpoint.zip 7a8c33dfba94f67bbe787536f1da2647433308cfb6f1a9a14e03565c470df4a1
+          unzip -q checkpoint.zip -d checkpoint
+          rm checkpoint.zip
+          (cd checkpoint && sha256sum -c checkpoint.sha256)
+          for f in sources.sha256 graph.json lake-manifest.json lean-toolchain; do cmp "checkpoint/$f" "inventory/$f"; done
+          printf '%s\n' 448a3e0c548a2137f647b91074e15197c6103c7c 47769646488 1 qrh | cmp - checkpoint/checkpoint-producer.txt
+          cp checkpoint/{checkpoint.sha256,checkpoint-producer.txt,qrh-axioms.log} evidence/
+          tar --zstd -xf checkpoint/local-build.tar.zst -C source
+          rm -rf checkpoint inventory
+          df -h .
+      - name: Install original Lean and official Mathlib cache
+        run: |
+          set -euo pipefail
+          curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Verify pinned dependencies and rebuild RFH only
+        working-directory: source
+        run: |
+          set -euo pipefail
+          lean --version | tee ../evidence/lean-version.log
+          grep -F 'eb6cafb7290e8' ../evidence/lean-version.log
+          mapfile -t imports < ../evidence/mathlib-imports.txt
+          lake exe cache get "${imports[@]}" 2>&1 | tee ../evidence/mathlib-cache.log
+          cmp lake-manifest.json ../evidence/lake-manifest.json
+          python3 - <<'PY'
+          import subprocess,json
+          for p in json.load(open('lake-manifest.json'))['packages']:
+              if p['type']=='git':
+                  assert subprocess.check_output(['git','-C','.lake/packages/'+p['name'],'rev-parse','HEAD'],text=True).strip()==p['rev']
+          PY
+          mapfile -t roots < ../evidence/rfh-external-local-targets.txt
+          for i in "${!roots[@]}"; do roots[$i]="+${roots[$i]}"; done
+          lake build "${roots[@]}" 2>&1 | tee ../evidence/rfh-external-build.log
+          mkdir -p ../evidence/rfh-modules .lake/build/lib/lean/RFH123S
+          lake env bash -c '
+            set -euo pipefail
+            export LEAN_PATH="$PWD/.lake/build/lib/lean:${LEAN_PATH:-}"
+            while IFS= read -r module; do
+              stem="${module//./\/}"
+              mkdir -p "$(dirname ".lake/build/lib/lean/$stem.olean")"
+              lean --tstack=400000 -DmaxHeartbeats=4000000 -DmaxSynthPendingDepth=3 -R "$PWD" -o ".lake/build/lib/lean/$stem.olean" "$stem.lean" 2>&1 | tee "../evidence/rfh-modules/$module.log"
+              if grep -Eq "declaration uses .sorry.|sorryAx" "../evidence/rfh-modules/$module.log"; then exit 1; fi
+              test -s ".lake/build/lib/lean/$stem.olean"
+            done < ../evidence/rfh-order.txt
+          ' 2>&1 | tee ../evidence/rfh-build.log
+          sha256sum --quiet -c sources.sha256
+      - name: Extract module identity and compare elaborated theorem types
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cat > RFHProvenance.lean <<'LEAN'
+          import RFH123S.FinalFromQRH
+          open Lean Elab Command
+          def auditRawName : Name → String
+            | .anonymous => ""
+            | .str p s => if p == .anonymous then s else auditRawName p ++ "." ++ s
+            | .num p k => if p == .anonymous then toString k else auditRawName p ++ "." ++ toString k
+          set_option maxHeartbeats 0 in
+          set_option maxRecDepth 100000 in
+          run_cmd do
+            let env ← getEnv
+            let modules := env.header.moduleNames
+            let entries := env.const2ModIdx.toList
+            let mut buckets : Std.HashMap UInt64 (Array (Name × Expr × Nat)) := {}
+            IO.FS.withFile "../evidence/compiled-module-map.jsonl" .write fun h => do
+              for (n, idx) in entries do
+                let m := modules[idx.toNat]!
+                h.putStrLn (Json.arr #[Json.str (auditRawName n), Json.str (auditRawName m)]).compress
+            IO.FS.withFile "../evidence/compiled-rfh-types.jsonl" .write fun h => do
+              for (n, idx) in entries do
+                let m := modules[idx.toNat]!
+                if (auditRawName m).startsWith "RFH123S." then
+                  if let some ci := env.find? n then
+                    h.putStrLn (Json.arr #[Json.str (auditRawName n), Json.str (auditRawName m), Json.str (toString ci.type)]).compress
+            for (n, idx) in entries do
+              if (auditRawName modules[idx.toNat]!).startsWith "RFH123S." then
+                if let some ci := env.find? n then
+                  if let .thmInfo _ := ci then
+                    let k := ci.type.hash
+                    buckets := buckets.insert k ((buckets.getD k #[]).push (n, ci.type, ci.levelParams.length))
+            IO.FS.withFile "../evidence/compiled-exact-type-matches.jsonl" .write fun h => do
+              for (n, idx) in entries do
+                if !(auditRawName modules[idx.toNat]!).startsWith "RFH123S." then
+                  if let some ci := env.find? n then
+                    if let .thmInfo _ := ci then
+                      for (target, ty, lev) in buckets.getD ci.type.hash #[] do
+                        if lev == ci.levelParams.length && ty == ci.type then
+                          h.putStrLn (Json.arr #[Json.str (auditRawName target), Json.str (auditRawName n), Json.str (auditRawName modules[idx.toNat]!)]).compress
+            logInfo m!"Compiled provenance: {entries.length} names; {buckets.size} RFH theorem type hash buckets"
+          example : _root_.RiemannHypothesis := RFH123S.rh_rfh123s
+          LEAN
+          cp RFHProvenance.lean ../evidence/
+          lake env bash -c 'export LEAN_PATH="$PWD/.lake/build/lib/lean:${LEAN_PATH:-}"; lean --tstack=400000 -R "$PWD" RFHProvenance.lean' 2>&1 | tee ../evidence/compiled-extract.log
+      - name: Compare exact source module bytes at original pins
+        run: |
+          set -euo pipefail
+          mkdir -p upstream
+          # Compiled output is already extracted; reclaim local build space.
+          rm -rf source/.lake
+          python3 - <<'PY'
+          import json,subprocess,pathlib,hashlib
+          P=pathlib.Path
+          g=json.load(open('source/graph.json'))
+          for k,(repo,pin) in g['pins'].items():
+              p=P('upstream')/k
+              p.mkdir()
+              subprocess.run(['git','init','-q',str(p)],check=True)
+              subprocess.run(['git','-C',str(p),'fetch','--no-tags','--depth=1','https://github.com/'+repo+'.git',pin],check=True)
+              assert subprocess.check_output(['git','-C',str(p),'rev-parse','FETCH_HEAD'],text=True).strip()==pin
+          result={}
+          for m,digest in g['sources'].items():
+              path=m.replace('.','/')+'.lean'
+              head=m.split('.')[0]
+              k,original={'RFH123S':('candidate',path),'OAI':('oai','lean/'+path),'Lib':('compact','grh-compact/src/'+path),'New':('compact','grh-compact/src/'+path),'Statements':('compact','grh-compact/src/'+path),'PrimeNumberTheoremAnd':('port',path),'RellichKondrachov':('rellich',path)}[head]
+              p=P('source')/path
+              assert hashlib.sha256(p.read_bytes()).hexdigest()==digest
+              pin=g['pins'][k][1]
+              old=subprocess.run(['git','-C','upstream/'+k,'show',pin+':'+original],capture_output=True)
+              orig=hashlib.sha256(old.stdout).hexdigest() if old.returncode==0 else None
+              result[m]={'origin':k,'source':path,'original':original,'pin':pin,'frozen_sha256':digest,'original_sha256':orig,'status':'identical_module_bytes' if orig==digest else 'modified_module' if orig else 'original_module_not_found'}
+          P('evidence/module-source-provenance.json').write_text(json.dumps(result,indent=2))
+          PY
+      - name: Join actual proof graph to compiled provenance and report unresolved cases
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' | tee evidence/provenance-summary.log
+          import json,collections,pathlib
+          P=pathlib.Path
+          rows={r['name']:r for r in map(json.loads,open('graph/closure.jsonl'))}
+          compiled=collections.defaultdict(set)
+          for n,m in map(json.loads,open('evidence/compiled-module-map.jsonl')):compiled[n].add(m)
+          src=json.load(open('evidence/module-source-provenance.json'))
+          matches=collections.defaultdict(list)
+          for n,k,m in map(json.loads,open('evidence/compiled-exact-type-matches.jsonl')):matches[n].append({'name':k,'module':m})
+          types={n:(m,t) for n,m,t in map(json.loads,open('evidence/compiled-rfh-types.jsonl'))}
+          def origin(m):
+              if m in src:return src[m]['origin']
+              if m=='Mathlib' or m.startswith('Mathlib.'):return 'Mathlib'
+              if m.split('.')[0] in ('Init','Lean','Std'):return 'Lean_core'
+              return 'other_module:'+m.split('.')[0]
+          def lookup(n):
+              mods=compiled.get(n,set())
+              if len(mods)!=1:return {'module':None,'origin':'unresolved' if not mods else 'ambiguous','possible_modules':sorted(mods)}
+              m=next(iter(mods))
+              return {'module':m,'origin':origin(m),'source_module_status':src.get(m,{}).get('status')}
+          counts=collections.Counter(); thms=collections.Counter(); local=collections.Counter(); edges=collections.Counter()
+          with open('evidence/closure-compiled-attribution.jsonl','w') as allout,open('evidence/rfh-declaration-compiled-comparison.jsonl','w') as out:
+              for n,r in sorted(rows.items()):
+                  a=lookup(n); counts[a['origin']]+=1
+                  if r['kind']=='thm':thms[a['origin']]+=1
+                  allout.write(json.dumps({'name':n,'kind':r['kind'],**a},ensure_ascii=False)+'\n')
+                  if r['prefix_class']!='RFH123S' and a['origin']!='candidate':continue
+                  local[a['origin']]+=1
+                  deps=[{'name':d,**lookup(d)} for d in r['direct_refs']]
+                  for d in deps:edges[d['origin']]+=1
+                  out.write(json.dumps({'name':n,'kind':r['kind'],**a,'elaborated_type':types.get(n,(None,None))[1],'exact_loaded_theorem_type_matches':matches[n],'direct_dependencies':deps},ensure_ascii=False)+'\n')
+          missing=[n for n,r in rows.items() if r['prefix_class']=='RFH123S' and (lookup(n)['origin']!='candidate' or n not in types)]
+          summary={'closure_declarations':len(rows),'compiled_module_origin_counts':dict(counts),'compiled_theorem_origin_counts':dict(thms),'RFH_target_mapping':dict(local),'RFH_missing_or_non_candidate':missing,'RFH_theorems_with_exact_loaded_type_match':sum(bool(matches[n]) for n,r in rows.items() if r['prefix_class']=='RFH123S' and r['kind']=='thm'),'RFH_direct_edges_by_module_origin':dict(edges),'module_source_status_counts':dict(collections.Counter((x['origin']+':'+x['status']) for x in src.values())),'limits':'Exact Lean Expr equality with equal universe parameter count, only among loaded theorems; no proof of absence of equivalent results in nonimported modules. Module provenance is not mathematical novelty. Source bytes compare entire modules, not every modified declaration.'}
+          P('evidence/compiled-provenance-summary.json').write_text(json.dumps(summary,indent=2))
+          print(json.dumps(summary,indent=2))
+          assert not missing,missing
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rfh-compiled-provenance-${{ github.run_id }}
+          path: evidence/
+          retention-days: 90
+          if-no-files-found: error
