@@ -1,0 +1,142 @@
+name: RFH provenance and source comparison
+on:
+  push:
+    branches: [archive/rfh123s-20261207]
+    paths: ['.github/workflows/rfh-provenance-20261208.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ef0fd8c1632206856f8fa4efefb3e84405e98eed
+          path: candidate
+      - name: Authenticate exact dependency closure and original source inventory
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p graph inventory frozen evidence upstream
+          get_artifact() {
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$1/zip" -o "$2"
+            echo "$3  $2" | sha256sum -c
+          }
+          get_artifact 16147729967 graph.zip 440f4254f2b29e789aa795cb9c863425c0483e28bdd711f85a2a044e6fa92587
+          unzip -q graph.zip -d graph
+          get_artifact 15774594321 inventory.zip 29769ecc27bad14f3cf9a5938eca75c12d78d6195b51012da44595528117281c
+          unzip -q inventory.zip -d inventory
+          (cd inventory && sha256sum -c SHA256SUMS)
+          tar --zstd -xf inventory/source.tar.zst -C frozen
+          (cd frozen && sha256sum --quiet -c sources.sha256)
+          test "$(git -C candidate rev-parse HEAD)" = ef0fd8c1632206856f8fa4efefb3e84405e98eed
+          get_repo() {
+            git init -q "upstream/$1"
+            git -C "upstream/$1" fetch --no-tags --depth=1 "$2" "$3"
+            git -C "upstream/$1" checkout --detach FETCH_HEAD
+            test "$(git -C "upstream/$1" rev-parse HEAD)" = "$3"
+            printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> evidence/pins.tsv
+          }
+          get_repo Alpoge https://github.com/lsernau/grh-lean.git 72fead102f663d5c7a407964a13dc0cf9d977207
+          get_repo OpenAI https://github.com/openai/math.git 4eaee87548250b2682affda7d05d947c05554bae
+          get_repo PNT https://github.com/AlexKontorovich/PrimeNumberTheoremAnd.git 127b50e33f6033e2147921167a117af96d9ba4ea
+      - name: Produce auditable per-declaration provenance candidates and boundary edges
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' | tee evidence/comparison.log
+          import pathlib as P, json, re, collections, hashlib, csv
+          root=P.Path('.')
+          dag=list(root.glob('graph/**/RFH123S_rh_rfh123s-syntactic.jsonl'))
+          assert len(dag)==1,dag
+          rows={r['name']:r for r in map(json.loads,dag[0].open())}
+          assert len(rows)==237858
+          rfh={n:r for n,r in rows.items() if r['prefix_class']=='RFH123S'}
+          assert len(rfh)==213 and sum(r['kind']=='thm' for r in rfh.values())==193
+          # A source index supplies candidates, never a proof of semantic equivalence.
+          # Strip nested comments while preserving line positions. Strings remain intact.
+          def clean(s):
+              out=[]; i=0; depth=0; string=False
+              while i<len(s):
+                  if depth:
+                      if s.startswith('/-',i): depth+=1;out.extend('  ');i+=2;continue
+                      if s.startswith('-/',i): depth-=1;out.extend('  ');i+=2;continue
+                      out.append('\n' if s[i]=='\n' else ' ');i+=1;continue
+                  if not string and s.startswith('/-',i): depth=1;out.extend('  ');i+=2;continue
+                  if not string and s.startswith('--',i):
+                      j=s.find('\n',i);j=len(s) if j<0 else j
+                      out.extend(' '*(j-i));i=j;continue
+                  c=s[i];out.append(c);i+=1
+                  if string and c=='\\' and i<len(s):out.append(s[i]);i+=1;continue
+                  if c=='"':string=not string
+              return ''.join(out)
+          # A conservative lexical inventory. Unmatched/generated/ambiguous declarations are retained.
+          pat=re.compile(r'(?m)^[ \t]*(?:(?:private|protected|noncomputable|unsafe|partial|local|scoped)\s+)*(theorem|lemma|def|abbrev|opaque|axiom|instance|inductive|structure|class)\s+([^\s(:{\[⟨]+)')
+          commands=re.compile(r'(?m)^[ \t]*(?:namespace|section|end|open|variable|attribute|set_option|#check|#print|run_cmd)\b')
+          normalize=lambda s:re.sub(r'\s+','',s)
+          indexes=collections.defaultdict(list); bybody=collections.defaultdict(list)
+          all_sources=[]
+          roots=[('RFH',root/'candidate/RFH123S'),('PORT',root/'frozen'),('Alpoge',root/'upstream/Alpoge/grh-compact/src'),('OpenAI',root/'upstream/OpenAI'),('PNT',root/'upstream/PNT')]
+          for family,base in roots:
+              assert base.is_dir(),base
+              for f in sorted(base.rglob('*.lean')):
+                  if '.git' in f.parts or '.lake' in f.parts:continue
+                  if family=='PORT' and 'RFH123S' in f.parts:continue
+                  try:s=clean(f.read_text(encoding='utf-8'))
+                  except UnicodeDecodeError:continue
+                  found=list(pat.finditer(s)); rel=str(f.relative_to(root))
+                  stops=sorted([m.start() for m in commands.finditer(s)]+[m.start() for m in found]+[len(s)])
+                  import bisect
+                  for m in found:
+                      end=stops[bisect.bisect_right(stops,m.start())]
+                      name=m[2]; leaf=name.rsplit('.',1)[-1]
+                      snippet=s[m.end():end].strip()
+                      # Full post-name text; identity is lexical only, may depend on context.
+                      signature=snippet.split(':=',1)[0].strip()
+                      item={'family':family,'path':rel,'line':s.count('\n',0,m.start())+1,'declared_name':name,'kind':m[1],'signature':signature,'source_text':snippet}
+                      indexes[leaf].append(item)
+                      if family in ('Alpoge','OpenAI','PNT') and snippet:
+                          bybody[hashlib.sha256(normalize(snippet).encode()).hexdigest()].append(item)
+                  all_sources.append({'family':family,'path':rel,'count':len(found)})
+          def candidates(name,families):
+              leaf=name.rsplit('.',1)[-1]
+              return [x for x in indexes.get(leaf,[]) if x['family'] in families]
+          def loc(x):return {k:x[k] for k in ('family','path','line','declared_name','kind')}
+          summary=collections.Counter(); frontier=collections.Counter()
+          with open('evidence/rfh-comparison.jsonl','w') as out,open('evidence/rfh-frontier.jsonl','w') as edges:
+              for n,r in sorted(rfh.items()):
+                  own=candidates(n,{'RFH'})
+                  if n.startswith('_private.'):
+                      parts=n.split('.')
+                      if len(parts)>3:
+                          module='.'.join(parts[1:parts.index('0')]) if '0' in parts else ''
+                          if module:own=[x for x in own if x['path'].endswith(module.replace('.','/')+'.lean')]
+                  external=[d for d in r['direct_refs'] if d not in rfh]
+                  external_sources=[]
+                  for d in external:
+                      matches=candidates(d,{'PORT','Alpoge','OpenAI','PNT'})
+                      fam=sorted(set(x['family'] for x in matches))
+                      frontier['|'.join(fam) or 'unresolved']+=1
+                      rec={'rfh':n,'dependency':d,'matches':[loc(x) for x in matches]}
+                      edges.write(json.dumps(rec,ensure_ascii=False)+'\n')
+                      external_sources.append({'name':d,'candidate_families':fam})
+                  exact=[];same_name=candidates(n,{'Alpoge','OpenAI','PNT'})
+                  for x in own:
+                      exact.extend(bybody.get(hashlib.sha256(normalize(x['source_text']).encode()).hexdigest(),[]))
+                  status='lexical_match' if len(own)==1 and exact else 'unmapped' if len(own)==0 else 'ambiguous_source' if len(own)>1 else 'requires_semantic_review'
+                  summary[status]+=1
+                  out.write(json.dumps({'name':n,'kind':r['kind'],'status':status,'source_candidates':own,'exact_post_name_text_matches':[loc(x) for x in exact],'same_leaf_upstream_candidates':same_name,'direct_rfh_dependencies':[d for d in r['direct_refs'] if d in rfh],'external_dependencies':external_sources},ensure_ascii=False)+'\n')
+          with open('evidence/source-inventory.json','w') as f:json.dump(all_sources,f,indent=2)
+          result={'rfh_declarations':len(rfh),'rfh_theorems':193,'rfh_definitions':20,'lexical_status_not_semantic':dict(summary),'external_edge_candidate_families_not_attribution':dict(frontier),'root_direct_dependencies':rfh['RFH123S.rh_rfh123s']['direct_refs'],'scope':'Pinned original source comparison and exact graph frontier. Absence of text match is NOT novelty. Names are candidate evidence only. Semantic equivalence/strengthening requires proof or mathematical review.'}
+          P.Path('evidence/summary.json').write_text(json.dumps(result,indent=2))
+          print(json.dumps(result,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rfh-provenance-comparison-${{ github.run_id }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 90
