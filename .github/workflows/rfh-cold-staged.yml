@@ -1,0 +1,963 @@
+name: RFH cold staged replay with newly built checkpoints
+on:
+  push:
+    branches: [audit/rfh-reproducibility-20261210]
+    paths: ['.github/workflows/rfh-cold-staged.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  mathlib:
+    if: github.ref == 'refs/heads/audit/rfh-reproducibility-20261210'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - name: Recover authenticated frozen source inventory
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence inventory source
+          curl --fail --silent --show-error --location --retry 3 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/15774594321/zip" \
+            -o inventory.zip
+          echo '29769ecc27bad14f3cf9a5938eca75c12d78d6195b51012da44595528117281c  inventory.zip' | sha256sum -c
+          unzip -q inventory.zip -d inventory
+          (cd inventory && sha256sum -c SHA256SUMS)
+          tar --zstd -xf inventory/source.tar.zst -C source
+          (cd source && sha256sum --quiet -c sources.sha256)
+          cp inventory/{SHA256SUMS,producer.json,graph.json,sources.sha256,lean-toolchain,lake-manifest.json} evidence/
+          python3 - <<'PY' | tee evidence/pins.log
+          import json, pathlib, os
+          p=pathlib.Path('source')
+          g=json.loads((p/'graph.json').read_text())
+          assert g['pins']['candidate'][1]=='ef0fd8c1632206856f8fa4efefb3e84405e98eed'
+          assert g['pins']['port'][1]=='127b50e33f6033e2147921167a117af96d9ba4ea'
+          assert g['lean']=='eb6cafb7290e8bd5f2937522d8d804f58f02bafc'
+          assert g['mathlib']=='56a005855ea17e0b0958f73ec801ae140b0a1679'
+          assert (p/'lean-toolchain').read_text().strip()=='leanprover/lean4:v4.35.0'
+          manifest=json.loads((p/'lake-manifest.json').read_text())
+          assert next(x for x in manifest['packages'] if x['name']=='mathlib')['rev']==g['mathlib']
+          seen=set()
+          external=set()
+          def visit(m):
+              if m in seen: return
+              seen.add(m)
+              for d in g['edges'][m]:
+                  if d in g['edges']: visit(d)
+                  else: external.add(d)
+          roots = ['PrimeNumberTheoremAnd.Wiener','OAI.NumberTheory.DirichletL.Detector.FinalAssemblyUnconditional','RFH123S.FinalFromQRH']
+          for root in roots: visit(root)
+          pathlib.Path('evidence/targets.txt').write_text('\n'.join(roots)+'\n')
+          pathlib.Path('evidence/local-modules.txt').write_text('\n'.join(sorted(seen))+'\n')
+          mathlib=sorted(x for x in external if (x=='Mathlib' or x.startswith('Mathlib.')))
+          assert mathlib, external
+          pathlib.Path('evidence/mathlib-imports.txt').write_text('\n'.join(mathlib)+'\n')
+          assert not any(p.rglob('*.olean'))
+          print(json.dumps({'pins':g['pins'],'lean':g['lean'],'mathlib':g['mathlib'],'local':sorted(seen),'external':sorted(external)},indent=2))
+          PY
+      - name: Restore archived Lean and Lake packages, verifying every regular file
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p originals toolchain
+          cat > evidence/cold-inputs.tsv <<'EOF'
+          16082606539 1477019 71d729cc3c8b5bc9ef30388978b8bac285a10719b8173f30651a8429fa8ed2b1
+          16080539613 64532730 40251bb80fc1311a544a2e2a106974fb957a9eda3c4777cec2713eb40e6f7360
+          16081828045 1671234 bbdfc572e0bb30bf8010ff4a877b9b1cc253a0edd39bcd43349536452db0b3dd
+          16083385285 419430528 553abd1033553fc149e5853e245453feca23a1d1db957814fe19cad35ff36446
+          16081163783 368395344 22275fd438fc28920f5d980b2e12a89da53d7240db788295a0ec9f7503dd3c2a
+          EOF
+          while read -r id size digest; do
+            f="originals/$id.zip"
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$f"
+            test "$(stat -c%s "$f")" = "$size"
+            echo "$digest  $f" | sha256sum -c
+          done < evidence/cold-inputs.tsv
+          python3 - <<'PY' | tee evidence/cold-restore.log
+          import pathlib as P, hashlib, zipfile, tarfile, subprocess, shutil, json, os
+          root=P.Path('.').resolve()
+          def digest(p):
+              with p.open('rb') as f: return hashlib.file_digest(f,'sha256').hexdigest()
+          def records(data):
+              r={}
+              for line in data.decode().splitlines():
+                  h,n=line.split(maxsplit=1)
+                  n=n.lstrip('*').removeprefix('./')
+                  assert n not in r,n
+                  r[n]=h
+              return r
+          def untar(p,d):
+              with subprocess.Popen(['zstd','-dc',str(p)],stdout=subprocess.PIPE) as proc:
+                  with tarfile.open(fileobj=proc.stdout,mode='r|') as t:
+                      t.extractall(d,filter='data')
+                  while proc.stdout.read(1024*1024): pass
+                  assert proc.wait()==0
+          for group,ids,count,overall in [
+              ('lake',[16082606539,16080539613],11551,'434f140e9c227f392495e1a8caaafc1e27c019c32426e6e9c08ccd1df104072e'),
+              ('lean',[16081828045,16083385285,16081163783],13772,'92a182e89beab967ce830ce28fe03a0f213bd3ea85e3e4368e2e5a9e794cdc47')]:
+              with zipfile.ZipFile(root/'originals'/f'{ids[0]}.zip') as z:
+                  expected=records(z.read('FILES-SHA256'))
+                  parts=records(z.read('SHA256SUMS'))
+                  size=int(z.read('ORIGINAL-SIZE'))
+                  assert z.read('ORIGINAL-SHA256').decode().split()[0]==overall
+              payload=root/(group+'.tar.zst')
+              used=set()
+              with payload.open('wb') as out:
+                  for id in ids[1:]:
+                      zp=root/'originals'/f'{id}.zip'
+                      with zipfile.ZipFile(zp) as z:
+                          names=z.namelist()
+                          assert len(names)==1 and names[0] in parts and names[0] not in used
+                          name=names[0];used.add(name);h=hashlib.sha256()
+                          with z.open(name) as f:
+                              while b:=f.read(1024*1024): h.update(b);out.write(b)
+                          assert h.hexdigest()==parts[name]
+                      zp.unlink()
+              assert used==set(parts) and payload.stat().st_size==size and digest(payload)==overall
+              seen=set();release=root/'lean-release.tar.zst'
+              with subprocess.Popen(['zstd','-dc',str(payload)],stdout=subprocess.PIPE) as proc:
+                  with tarfile.open(fileobj=proc.stdout,mode='r|') as t:
+                      for m in t:
+                          if not m.isfile(): continue
+                          n=m.name.removeprefix('./').removeprefix('snapshot/')
+                          assert n in expected and n not in seen,n
+                          seen.add(n);h=hashlib.sha256()
+                          with t.extractfile(m) as f:
+                              if group=='lean' and n=='lean-4.35.0-linux.tar.zst':
+                                  with release.open('wb') as o:
+                                      while b:=f.read(1024*1024): h.update(b);o.write(b)
+                              else:
+                                  while b:=f.read(1024*1024): h.update(b)
+                          assert h.hexdigest()==expected[n],n
+                  while proc.stdout.read(1024*1024): pass
+                  assert proc.wait()==0
+              assert seen==set(expected) and len(seen)==count
+              print('ARCHIVE VERIFIED',group,len(seen),flush=True)
+              if group=='lake':
+                  dest=root/'lake-snapshot';dest.mkdir()
+                  untar(payload,dest)
+                  packages=root/'source/.lake/packages';packages.mkdir(parents=True)
+                  manifest=json.loads((root/'source/lake-manifest.json').read_text())
+                  assert len(manifest['packages'])==13
+                  for pkg in manifest['packages']:
+                      src=dest/'snapshot'/pkg['name']/'checkout'
+                      rev=subprocess.check_output(['git','-C',str(src),'rev-parse','HEAD'],text=True).strip()
+                      assert rev==pkg['rev'],(pkg['name'],rev)
+                      shutil.move(str(src),str(packages/pkg['name']))
+                      print('PIN OK',pkg['name'],rev)
+                  shutil.rmtree(dest)
+              else:
+                  assert digest(release)=='7289597a44543246c9227b8cae501767e095ce17f6d448b95fc4a8dc97268f6d'
+                  untar(release,root/'toolchain')
+                  release.unlink()
+              payload.unlink()
+          assert not any((root/'source').rglob('*.olean')), 'preexisting compiled Lean modules'
+          assert not any((root/'source').rglob('*.olean.private')), 'preexisting compiled Lean private modules'
+          bins=[p.parent for p in (root/'toolchain').rglob('lean') if p.is_file() and p.parent.name=='bin' and (p.parent/'lake').is_file()]
+          assert len(bins)==1
+          version=subprocess.check_output([str(bins[0]/'lean'),'--version'],text=True)
+          assert '4.35.0' in version and 'eb6cafb729' in version,version
+          (root/'evidence/toolchain-root.txt').write_text(str(bins[0].parent)+'\n')
+          print('TOOLCHAIN VERIFIED',version,'COLD INPUT PASS: no compiled project/package modules')
+          PY
+          (cd source && sha256sum --quiet -c sources.sha256)
+          df -h . | tee evidence/disk-cold-start.log
+      - name: Prepare offline build container
+        shell: bash
+        run: |
+          set -euo pipefail
+          base='ubuntu@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391'
+          docker pull "$base"
+          mkdir -p cold-image
+          printf 'FROM %s\nRUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates python3 zstd build-essential pkg-config cmake time && rm -rf /var/lib/apt/lists/*\n' "$base" > cold-image/Dockerfile
+          docker build -t rfh-cold:local cold-image
+          docker image inspect rfh-cold:local --format '{{.Id}}' | tee evidence/cold-container-image.txt
+          df -h . | tee evidence/disk-before-build.log
+      - name: Build Mathlib from archived sources, without cache or network
+        timeout-minutes: 275
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > mathlib-build.sh <<'SCRIPT'
+          set -euo pipefail
+          mkdir -p /tmp/rfh-home
+          export HOME=/tmp/rfh-home PATH=/opt/lean/bin:/usr/bin:/bin
+          cd /work/source
+          sha256sum --quiet -c sources.sha256
+          test -z "$(find . -name '*.olean' -print -quit)"
+          lake --no-cache --fail-fast build +Mathlib
+          test -s .lake/packages/mathlib/.lake/build/lib/lean/Mathlib.olean
+          printf 'import Mathlib\nexample : (2 : Nat) + 2 = 4 := rfl\n' > MathlibColdSmoke.lean
+          lake env lean MathlibColdSmoke.lean
+          rm MathlibColdSmoke.lean
+          sha256sum --quiet -c sources.sha256
+          printf '%s\n' 'MATHLIB COLD PASS' > ../evidence/mathlib-verdict.txt
+          SCRIPT
+          cp mathlib-build.sh evidence/
+          toolchain="$(cat evidence/toolchain-root.txt)"
+          name="rfh-cold-mathlib-$GITHUB_RUN_ID"
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          opts=(--rm --name "$name" --network none --read-only --cap-drop ALL --security-opt no-new-privileges
+            --user "$(id -u):$(id -g)" --tmpfs /tmp:rw,nosuid,nodev,size=2g
+            --mount "type=bind,src=$toolchain,dst=/opt/lean,readonly"
+            --mount "type=bind,src=$PWD/source,dst=/work/source"
+            --mount "type=bind,src=$PWD/evidence,dst=/work/evidence"
+            --mount "type=bind,src=$PWD/mathlib-build.sh,dst=/work/mathlib-build.sh,readonly")
+          timeout --signal=TERM --kill-after=60s 265m docker run "${opts[@]}" rfh-cold:local bash /work/mathlib-build.sh 2>&1 | tee evidence/mathlib-build.log
+          grep -Fxq 'MATHLIB COLD PASS' evidence/mathlib-verdict.txt
+      - name: Persist freshly compiled Mathlib checkpoint
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p chunks evidence
+          if ! test -s evidence/mathlib-verdict.txt; then
+            echo 'Mathlib stage did not pass; no completed checkpoint admitted' | tee evidence/checkpoint-status.txt
+            exit 0
+          fi
+          (cd source && sha256sum --quiet -c sources.sha256)
+          python3 - <<'PY'
+          import pathlib,json
+          p=pathlib.Path('source')
+          m=json.loads((p/'lake-manifest.json').read_text())
+          roots=[p/'.lake/build']+[p/'.lake/packages'/q['name']/'.lake/build' for q in m['packages']]
+          roots=[r for r in roots if r.is_dir()]
+          assert p/'.lake/packages/mathlib/.lake/build' in roots
+          pathlib.Path('evidence/build-roots.txt').write_text(''.join(str(r.relative_to(p))+'\n' for r in roots))
+          PY
+          tar --sort=name -I 'zstd -T2 -3' -cf mathlib-build.tar.zst -C source -T "$PWD/evidence/build-roots.txt"
+          split -b 256M -d -a 2 mathlib-build.tar.zst chunks/mathlib-
+          python3 - <<'PY'
+          import hashlib,json,pathlib,os
+          p=pathlib.Path('.')
+          def sha(f):
+              with f.open('rb') as r: return hashlib.file_digest(r,'sha256').hexdigest()
+          f=p/'mathlib-build.tar.zst'
+          pieces=[{'name':q.name,'bytes':q.stat().st_size,'sha256':sha(q)} for q in sorted((p/'chunks').glob('mathlib-*'))]
+          assert 0<len(pieces)<=40 and sum(q['bytes'] for q in pieces)==f.stat().st_size
+          m={'run':os.environ['GITHUB_RUN_ID'],'attempt':os.environ['GITHUB_RUN_ATTEMPT'],'sha':os.environ['GITHUB_SHA'],'candidate':'ef0fd8c1632206856f8fa4efefb3e84405e98eed','source_manifest':sha(p/'source/sources.sha256'),'lake_manifest':sha(p/'source/lake-manifest.json'),'toolchain':'eb6cafb7290e8bd5f2937522d8d804f58f02bafc','bytes':f.stat().st_size,'digest':sha(f),'parts':pieces}
+          (p/'chunks/checkpoint.json').write_text(json.dumps(m,indent=2)+'\n')
+          (p/'evidence/checkpoint.json').write_text(json.dumps(m,indent=2)+'\n')
+          print(json.dumps(m,indent=2))
+          PY
+          rm mathlib-build.tar.zst
+      - name: Upload Mathlib checkpoint manifest and build evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-manifest-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            chunks/checkpoint.json
+            evidence/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Upload Mathlib part 00
+        if: ${{ always() && hashFiles('chunks/mathlib-00') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-00-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-00
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 01
+        if: ${{ always() && hashFiles('chunks/mathlib-01') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-01-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-01
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 02
+        if: ${{ always() && hashFiles('chunks/mathlib-02') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-02-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-02
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 03
+        if: ${{ always() && hashFiles('chunks/mathlib-03') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-03-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-03
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 04
+        if: ${{ always() && hashFiles('chunks/mathlib-04') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-04-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-04
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 05
+        if: ${{ always() && hashFiles('chunks/mathlib-05') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-05-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-05
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 06
+        if: ${{ always() && hashFiles('chunks/mathlib-06') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-06-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-06
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 07
+        if: ${{ always() && hashFiles('chunks/mathlib-07') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-07-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-07
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 08
+        if: ${{ always() && hashFiles('chunks/mathlib-08') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-08-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-08
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 09
+        if: ${{ always() && hashFiles('chunks/mathlib-09') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-09-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-09
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 10
+        if: ${{ always() && hashFiles('chunks/mathlib-10') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-10-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-10
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 11
+        if: ${{ always() && hashFiles('chunks/mathlib-11') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-11-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-11
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 12
+        if: ${{ always() && hashFiles('chunks/mathlib-12') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-12-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-12
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 13
+        if: ${{ always() && hashFiles('chunks/mathlib-13') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-13-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-13
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 14
+        if: ${{ always() && hashFiles('chunks/mathlib-14') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-14-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-14
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 15
+        if: ${{ always() && hashFiles('chunks/mathlib-15') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-15-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-15
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 16
+        if: ${{ always() && hashFiles('chunks/mathlib-16') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-16-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-16
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 17
+        if: ${{ always() && hashFiles('chunks/mathlib-17') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-17-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-17
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 18
+        if: ${{ always() && hashFiles('chunks/mathlib-18') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-18-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-18
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 19
+        if: ${{ always() && hashFiles('chunks/mathlib-19') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-19-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-19
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 20
+        if: ${{ always() && hashFiles('chunks/mathlib-20') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-20-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-20
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 21
+        if: ${{ always() && hashFiles('chunks/mathlib-21') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-21-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-21
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 22
+        if: ${{ always() && hashFiles('chunks/mathlib-22') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-22-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-22
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 23
+        if: ${{ always() && hashFiles('chunks/mathlib-23') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-23-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-23
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 24
+        if: ${{ always() && hashFiles('chunks/mathlib-24') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-24-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-24
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 25
+        if: ${{ always() && hashFiles('chunks/mathlib-25') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-25-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-25
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 26
+        if: ${{ always() && hashFiles('chunks/mathlib-26') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-26-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-26
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 27
+        if: ${{ always() && hashFiles('chunks/mathlib-27') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-27-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-27
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 28
+        if: ${{ always() && hashFiles('chunks/mathlib-28') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-28-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-28
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 29
+        if: ${{ always() && hashFiles('chunks/mathlib-29') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-29-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-29
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 30
+        if: ${{ always() && hashFiles('chunks/mathlib-30') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-30-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-30
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 31
+        if: ${{ always() && hashFiles('chunks/mathlib-31') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-31-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-31
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 32
+        if: ${{ always() && hashFiles('chunks/mathlib-32') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-32-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-32
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 33
+        if: ${{ always() && hashFiles('chunks/mathlib-33') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-33-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-33
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 34
+        if: ${{ always() && hashFiles('chunks/mathlib-34') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-34-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-34
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 35
+        if: ${{ always() && hashFiles('chunks/mathlib-35') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-35-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-35
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 36
+        if: ${{ always() && hashFiles('chunks/mathlib-36') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-36-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-36
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 37
+        if: ${{ always() && hashFiles('chunks/mathlib-37') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-37-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-37
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 38
+        if: ${{ always() && hashFiles('chunks/mathlib-38') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-38-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-38
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload Mathlib part 39
+        if: ${{ always() && hashFiles('chunks/mathlib-39') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-mathlib-part-39-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/mathlib-39
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+  final:
+    needs: mathlib
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - name: Recover authenticated frozen source inventory
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence inventory source
+          curl --fail --silent --show-error --location --retry 3 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/15774594321/zip" \
+            -o inventory.zip
+          echo '29769ecc27bad14f3cf9a5938eca75c12d78d6195b51012da44595528117281c  inventory.zip' | sha256sum -c
+          unzip -q inventory.zip -d inventory
+          (cd inventory && sha256sum -c SHA256SUMS)
+          tar --zstd -xf inventory/source.tar.zst -C source
+          (cd source && sha256sum --quiet -c sources.sha256)
+          cp inventory/{SHA256SUMS,producer.json,graph.json,sources.sha256,lean-toolchain,lake-manifest.json} evidence/
+          python3 - <<'PY' | tee evidence/pins.log
+          import json, pathlib, os
+          p=pathlib.Path('source')
+          g=json.loads((p/'graph.json').read_text())
+          assert g['pins']['candidate'][1]=='ef0fd8c1632206856f8fa4efefb3e84405e98eed'
+          assert g['pins']['port'][1]=='127b50e33f6033e2147921167a117af96d9ba4ea'
+          assert g['lean']=='eb6cafb7290e8bd5f2937522d8d804f58f02bafc'
+          assert g['mathlib']=='56a005855ea17e0b0958f73ec801ae140b0a1679'
+          assert (p/'lean-toolchain').read_text().strip()=='leanprover/lean4:v4.35.0'
+          manifest=json.loads((p/'lake-manifest.json').read_text())
+          assert next(x for x in manifest['packages'] if x['name']=='mathlib')['rev']==g['mathlib']
+          seen=set()
+          external=set()
+          def visit(m):
+              if m in seen: return
+              seen.add(m)
+              for d in g['edges'][m]:
+                  if d in g['edges']: visit(d)
+                  else: external.add(d)
+          roots = ['PrimeNumberTheoremAnd.Wiener','OAI.NumberTheory.DirichletL.Detector.FinalAssemblyUnconditional','RFH123S.FinalFromQRH']
+          for root in roots: visit(root)
+          pathlib.Path('evidence/targets.txt').write_text('\n'.join(roots)+'\n')
+          pathlib.Path('evidence/local-modules.txt').write_text('\n'.join(sorted(seen))+'\n')
+          mathlib=sorted(x for x in external if (x=='Mathlib' or x.startswith('Mathlib.')))
+          assert mathlib, external
+          pathlib.Path('evidence/mathlib-imports.txt').write_text('\n'.join(mathlib)+'\n')
+          assert not any(p.rglob('*.olean'))
+          print(json.dumps({'pins':g['pins'],'lean':g['lean'],'mathlib':g['mathlib'],'local':sorted(seen),'external':sorted(external)},indent=2))
+          PY
+      - name: Restore archived Lean and Lake packages, verifying every regular file
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p originals toolchain
+          cat > evidence/cold-inputs.tsv <<'EOF'
+          16082606539 1477019 71d729cc3c8b5bc9ef30388978b8bac285a10719b8173f30651a8429fa8ed2b1
+          16080539613 64532730 40251bb80fc1311a544a2e2a106974fb957a9eda3c4777cec2713eb40e6f7360
+          16081828045 1671234 bbdfc572e0bb30bf8010ff4a877b9b1cc253a0edd39bcd43349536452db0b3dd
+          16083385285 419430528 553abd1033553fc149e5853e245453feca23a1d1db957814fe19cad35ff36446
+          16081163783 368395344 22275fd438fc28920f5d980b2e12a89da53d7240db788295a0ec9f7503dd3c2a
+          EOF
+          while read -r id size digest; do
+            f="originals/$id.zip"
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$f"
+            test "$(stat -c%s "$f")" = "$size"
+            echo "$digest  $f" | sha256sum -c
+          done < evidence/cold-inputs.tsv
+          python3 - <<'PY' | tee evidence/cold-restore.log
+          import pathlib as P, hashlib, zipfile, tarfile, subprocess, shutil, json, os
+          root=P.Path('.').resolve()
+          def digest(p):
+              with p.open('rb') as f: return hashlib.file_digest(f,'sha256').hexdigest()
+          def records(data):
+              r={}
+              for line in data.decode().splitlines():
+                  h,n=line.split(maxsplit=1)
+                  n=n.lstrip('*').removeprefix('./')
+                  assert n not in r,n
+                  r[n]=h
+              return r
+          def untar(p,d):
+              with subprocess.Popen(['zstd','-dc',str(p)],stdout=subprocess.PIPE) as proc:
+                  with tarfile.open(fileobj=proc.stdout,mode='r|') as t:
+                      t.extractall(d,filter='data')
+                  while proc.stdout.read(1024*1024): pass
+                  assert proc.wait()==0
+          for group,ids,count,overall in [
+              ('lake',[16082606539,16080539613],11551,'434f140e9c227f392495e1a8caaafc1e27c019c32426e6e9c08ccd1df104072e'),
+              ('lean',[16081828045,16083385285,16081163783],13772,'92a182e89beab967ce830ce28fe03a0f213bd3ea85e3e4368e2e5a9e794cdc47')]:
+              with zipfile.ZipFile(root/'originals'/f'{ids[0]}.zip') as z:
+                  expected=records(z.read('FILES-SHA256'))
+                  parts=records(z.read('SHA256SUMS'))
+                  size=int(z.read('ORIGINAL-SIZE'))
+                  assert z.read('ORIGINAL-SHA256').decode().split()[0]==overall
+              payload=root/(group+'.tar.zst')
+              used=set()
+              with payload.open('wb') as out:
+                  for id in ids[1:]:
+                      zp=root/'originals'/f'{id}.zip'
+                      with zipfile.ZipFile(zp) as z:
+                          names=z.namelist()
+                          assert len(names)==1 and names[0] in parts and names[0] not in used
+                          name=names[0];used.add(name);h=hashlib.sha256()
+                          with z.open(name) as f:
+                              while b:=f.read(1024*1024): h.update(b);out.write(b)
+                          assert h.hexdigest()==parts[name]
+                      zp.unlink()
+              assert used==set(parts) and payload.stat().st_size==size and digest(payload)==overall
+              seen=set();release=root/'lean-release.tar.zst'
+              with subprocess.Popen(['zstd','-dc',str(payload)],stdout=subprocess.PIPE) as proc:
+                  with tarfile.open(fileobj=proc.stdout,mode='r|') as t:
+                      for m in t:
+                          if not m.isfile(): continue
+                          n=m.name.removeprefix('./').removeprefix('snapshot/')
+                          assert n in expected and n not in seen,n
+                          seen.add(n);h=hashlib.sha256()
+                          with t.extractfile(m) as f:
+                              if group=='lean' and n=='lean-4.35.0-linux.tar.zst':
+                                  with release.open('wb') as o:
+                                      while b:=f.read(1024*1024): h.update(b);o.write(b)
+                              else:
+                                  while b:=f.read(1024*1024): h.update(b)
+                          assert h.hexdigest()==expected[n],n
+                  while proc.stdout.read(1024*1024): pass
+                  assert proc.wait()==0
+              assert seen==set(expected) and len(seen)==count
+              print('ARCHIVE VERIFIED',group,len(seen),flush=True)
+              if group=='lake':
+                  dest=root/'lake-snapshot';dest.mkdir()
+                  untar(payload,dest)
+                  packages=root/'source/.lake/packages';packages.mkdir(parents=True)
+                  manifest=json.loads((root/'source/lake-manifest.json').read_text())
+                  assert len(manifest['packages'])==13
+                  for pkg in manifest['packages']:
+                      src=dest/'snapshot'/pkg['name']/'checkout'
+                      rev=subprocess.check_output(['git','-C',str(src),'rev-parse','HEAD'],text=True).strip()
+                      assert rev==pkg['rev'],(pkg['name'],rev)
+                      shutil.move(str(src),str(packages/pkg['name']))
+                      print('PIN OK',pkg['name'],rev)
+                  shutil.rmtree(dest)
+              else:
+                  assert digest(release)=='7289597a44543246c9227b8cae501767e095ce17f6d448b95fc4a8dc97268f6d'
+                  untar(release,root/'toolchain')
+                  release.unlink()
+              payload.unlink()
+          assert not any((root/'source').rglob('*.olean')), 'preexisting compiled Lean modules'
+          assert not any((root/'source').rglob('*.olean.private')), 'preexisting compiled Lean private modules'
+          bins=[p.parent for p in (root/'toolchain').rglob('lean') if p.is_file() and p.parent.name=='bin' and (p.parent/'lake').is_file()]
+          assert len(bins)==1
+          version=subprocess.check_output([str(bins[0]/'lean'),'--version'],text=True)
+          assert '4.35.0' in version and 'eb6cafb729' in version,version
+          (root/'evidence/toolchain-root.txt').write_text(str(bins[0].parent)+'\n')
+          print('TOOLCHAIN VERIFIED',version,'COLD INPUT PASS: no compiled project/package modules')
+          PY
+          (cd source && sha256sum --quiet -c sources.sha256)
+          df -h . | tee evidence/disk-cold-start.log
+      - name: Prepare offline build container
+        shell: bash
+        run: |
+          set -euo pipefail
+          base='ubuntu@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391'
+          docker pull "$base"
+          mkdir -p cold-image
+          printf 'FROM %s\nRUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates python3 zstd build-essential pkg-config cmake time && rm -rf /var/lib/apt/lists/*\n' "$base" > cold-image/Dockerfile
+          docker build -t rfh-cold:local cold-image
+          docker image inspect rfh-cold:local --format '{{.Id}}' | tee evidence/cold-container-image.txt
+          df -h . | tee evidence/disk-before-build.log
+      - name: Download checkpoint manifest from this run only
+        uses: actions/download-artifact@v4
+        with:
+          name: rfh-staged-mathlib-manifest-${{ github.run_id }}-${{ github.run_attempt }}
+          path: prior
+      - name: Download checkpoint parts from this run only
+        uses: actions/download-artifact@v4
+        with:
+          pattern: rfh-staged-mathlib-part-*-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks
+          merge-multiple: true
+      - name: Authenticate and restore newly compiled checkpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' | tee evidence/checkpoint-admission.log
+          import pathlib as P,os,json,hashlib,shutil,subprocess,tarfile
+          root=P.Path('.').resolve();src=root/'source'
+          def sha(f):
+              with f.open('rb') as r: return hashlib.file_digest(r,'sha256').hexdigest()
+          m=json.loads((root/'prior/chunks/checkpoint.json').read_text())
+          assert (root/'prior/evidence/mathlib-verdict.txt').read_text().strip()=='MATHLIB COLD PASS'
+          assert (m['run'],m['attempt'],m['sha'])==(os.environ['GITHUB_RUN_ID'],os.environ['GITHUB_RUN_ATTEMPT'],os.environ['GITHUB_SHA'])
+          assert m['candidate']=='ef0fd8c1632206856f8fa4efefb3e84405e98eed'
+          assert m['toolchain']=='eb6cafb7290e8bd5f2937522d8d804f58f02bafc'
+          assert m['source_manifest']==sha(src/'sources.sha256') and m['lake_manifest']==sha(src/'lake-manifest.json')
+          assert {q.name for q in (root/'chunks').iterdir()}=={q['name'] for q in m['parts']}
+          assert [q['name'] for q in m['parts']]==[f'mathlib-{i:02d}' for i in range(len(m['parts']))]
+          with (root/'checkpoint.tar.zst').open('wb') as out:
+              for q in m['parts']:
+                  f=root/'chunks'/q['name']
+                  assert f.stat().st_size==q['bytes'] and sha(f)==q['sha256']
+                  with f.open('rb') as r: shutil.copyfileobj(r,out)
+                  f.unlink()
+          f=root/'checkpoint.tar.zst'
+          assert f.stat().st_size==m['bytes'] and sha(f)==m['digest']
+          allowed={('.lake','build')}|{('.lake','packages',q['name'],'.lake','build') for q in json.loads((src/'lake-manifest.json').read_text())['packages']}
+          seen=set()
+          with subprocess.Popen(['zstd','-dc',str(f)],stdout=subprocess.PIPE) as proc:
+              with tarfile.open(fileobj=proc.stdout,mode='r|') as t:
+                  for e in t:
+                      q=P.PurePosixPath(e.name)
+                      assert not q.is_absolute() and '..' not in q.parts and q not in seen
+                      assert any(q.parts[:len(a)]==a for a in allowed),q
+                      assert e.isfile() or e.isdir(),q
+                      seen.add(q);t.extract(e,src,filter='data')
+              while proc.stdout.read(1024*1024): pass
+              assert proc.wait()==0
+          f.unlink()
+          assert (src/'.lake/packages/mathlib/.lake/build/lib/lean/Mathlib.olean').stat().st_size>0
+          assert not (src/'.lake/build/lib/lean/RFH123S').exists()
+          print('AUTHENTICATED NEW MATHLIB CHECKPOINT',len(seen),'entries',m['digest'])
+          PY
+          (cd source && sha256sum --quiet -c sources.sha256)
+          cp prior/chunks/checkpoint.json evidence/admitted-checkpoint.json
+          df -h . | tee evidence/disk-after-checkpoint.log
+      - name: Recompile RFH using only this run's fresh Mathlib checkpoint
+        timeout-minutes: 310
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > cold-build.sh <<'RFHCOLD_SCRIPT'
+          mkdir -p /tmp/rfh-home
+          export HOME=/tmp/rfh-home
+          export PATH=/opt/lean/bin:/usr/bin:/bin
+          cd /work/source
+          lean --version
+          lake --version
+          sha256sum --quiet -c sources.sha256
+          test -s .lake/packages/mathlib/.lake/build/lib/lean/Mathlib.olean
+          printf '%s\n' 'BEGIN STAGED REPLAY: FRESH MATHLIB FROM THIS RUN ONLY; NO REMOTE CACHE; NETWORK NONE'
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path('.')
+          graph=json.loads((p/'graph.json').read_text())
+          edges=graph['edges']
+          seen=set()
+          order=[]
+          def visit(m):
+              if m in seen: return
+              seen.add(m)
+              for d in edges[m]:
+                  if d.startswith('RFH123S.'): visit(d)
+              order.append(m)
+          visit('RFH123S.FinalFromQRH')
+          assert len(order)==53 and set(order)=={m for m in edges if m.startswith('RFH123S.')}
+          assert order[-1]=='RFH123S.FinalFromQRH'
+          assert 'RFH123S.Baseline' not in order and 'New.Main' not in edges
+          pathlib.Path('../evidence/rfh-order.txt').write_text('\n'.join(order)+'\n')
+          direct=sorted({d for m in order for d in edges[m] if d in edges and not d.startswith('RFH123S.')})
+          pathlib.Path('../evidence/rfh-external-local-targets.txt').write_text('\n'.join(direct)+'\n')
+          PY
+          mapfile -t roots < ../evidence/rfh-external-local-targets.txt
+          for i in "${!roots[@]}"; do roots[$i]="+${roots[$i]}"; done
+          lake --no-cache --fail-fast build "${roots[@]}" 2>&1 | tee ../evidence/rfh-external-build.log
+          mkdir -p ../evidence/rfh-modules .lake/build/lib/lean/RFH123S
+          lake env bash -c '
+            set -euo pipefail
+            export LEAN_PATH="$PWD/.lake/build/lib/lean:${LEAN_PATH:-}"
+            while IFS= read -r module; do
+              stem="${module//./\/}"
+              mkdir -p "$(dirname ".lake/build/lib/lean/$stem.olean")"
+              echo "=== $module ==="
+              log="../evidence/rfh-modules/$module.log"
+              lean --tstack=400000 -DmaxHeartbeats=4000000 -DmaxSynthPendingDepth=3 -R "$PWD" -o ".lake/build/lib/lean/$stem.olean" "$stem.lean" 2>&1 | tee "$log"
+              if grep -Eq "declaration uses .sorry.|sorryAx" "$log"; then exit 1; fi
+              test -s ".lake/build/lib/lean/$stem.olean"
+            done < ../evidence/rfh-order.txt
+          ' 2>&1 | tee ../evidence/rfh-build.log
+          grep -Fq 'Terminal import exclusion: PASS' ../evidence/rfh-modules/RFH123S.FinalFromQRH.log
+          sha256sum --quiet -c sources.sha256
+          cat > RFHIndependentAudit.lean <<'LEAN'
+          import RFH123S.FinalFromQRH
+          example : _root_.RiemannHypothesis := RFH123S.rh_rfh123s
+          #print axioms OAI.SevenEighths.ProbeFinalAssemblyUnconditional.dirichlet_nonzero
+          #print axioms RFH123S.entireL_ne_zero_qrh_v33
+          #print axioms RFH123S.uniformPrimeError_of_qrh
+          #print axioms RFH123S.polylogPrimeWindows_of_uniformPrimeError
+          #print axioms RFH123S.qrhTail_of_uniformPrimeError
+          #print axioms RFH123S.rh_of_qrh_halfplane
+          #print axioms RFH123S.rh_rfh123s
+          LEAN
+          cp RFHIndependentAudit.lean ../evidence/
+          lake env bash -c 'export LEAN_PATH="$PWD/.lake/build/lib/lean:${LEAN_PATH:-}"; lean --tstack=400000 -DmaxHeartbeats=4000000 -DmaxSynthPendingDepth=3 -R "$PWD" RFHIndependentAudit.lean' 2>&1 | tee ../evidence/rfh-axioms.log
+          python3 - <<'PY' | tee ../evidence/verdict.log
+          import pathlib,re
+          p=pathlib.Path('../evidence')
+          names=re.findall(r'^#print axioms (.+)$',p.joinpath('RFHIndependentAudit.lean').read_text(),re.M)
+          a=re.findall(r"^'(.+)' depends on axioms: \[([^\]]*)\]",p.joinpath('rfh-axioms.log').read_text(),re.M)
+          assert [x[0] for x in a]==names,(a,names)
+          for n,v in a: assert {x.strip() for x in v.split(',') if x.strip()}<={'propext','Classical.choice','Quot.sound'},(n,v)
+          print('INDEPENDENT FINAL KERNEL AUDIT PASS',len(a),'declarations; exact Mathlib RiemannHypothesis')
+          PY
+          df -h . | tee ../evidence/disk-after.log
+          
+          printf '%s\n' 'STAGED COLD FULL SOURCE REPLAY PASS' | tee ../evidence/cold-final-verdict.log
+          RFHCOLD_SCRIPT
+          cp cold-build.sh evidence/
+          toolchain="$(cat evidence/toolchain-root.txt)"
+          name="rfh-cold-$GITHUB_RUN_ID"
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          opts=(--rm --name "$name" --network none --read-only --cap-drop ALL --security-opt no-new-privileges
+            --user "$(id -u):$(id -g)" --tmpfs /tmp:rw,nosuid,nodev,size=2g
+            --mount "type=bind,src=$toolchain,dst=/opt/lean,readonly"
+            --mount "type=bind,src=$PWD/source,dst=/work/source"
+            --mount "type=bind,src=$PWD/evidence,dst=/work/evidence"
+            --mount "type=bind,src=$PWD/cold-build.sh,dst=/work/cold-build.sh,readonly")
+          timeout --signal=TERM --kill-after=60s 300m docker run "${opts[@]}" rfh-cold:local bash /work/cold-build.sh 2>&1 | tee evidence/cold-build.log
+          grep -Fxq 'STAGED COLD FULL SOURCE REPLAY PASS' evidence/cold-final-verdict.log
+      - name: Persist cold replay evidence and progress
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p evidence
+          df -h . > evidence/disk-end.log || true
+          free -h > evidence/memory-end.log || true
+          if test -d source; then
+            find source -name '*.olean' -type f | sort > evidence/compiled-modules.txt
+            wc -l evidence/compiled-modules.txt
+          fi
+      - name: Upload cold replay evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-staged-final-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          retention-days: 90
+          if-no-files-found: error
