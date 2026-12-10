@@ -1,0 +1,673 @@
+name: RFH archive replay and chunked proof export
+on:
+  push:
+    branches: [audit/rfh-reproducibility-20261210]
+    paths: ['.github/workflows/rfh-archive-replay.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  export:
+    if: github.ref == 'refs/heads/audit/rfh-reproducibility-20261210'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - name: Recover authenticated frozen source inventory
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence inventory source
+          curl --fail --silent --show-error --location --retry 3 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/15774594321/zip" \
+            -o inventory.zip
+          echo '29769ecc27bad14f3cf9a5938eca75c12d78d6195b51012da44595528117281c  inventory.zip' | sha256sum -c
+          unzip -q inventory.zip -d inventory
+          (cd inventory && sha256sum -c SHA256SUMS)
+          tar --zstd -xf inventory/source.tar.zst -C source
+          (cd source && sha256sum --quiet -c sources.sha256)
+          cp inventory/{SHA256SUMS,producer.json,graph.json,sources.sha256,lean-toolchain,lake-manifest.json} evidence/
+          python3 - <<'PY' | tee evidence/pins.log
+          import json, pathlib, os
+          p=pathlib.Path('source')
+          g=json.loads((p/'graph.json').read_text())
+          assert g['pins']['candidate'][1]=='ef0fd8c1632206856f8fa4efefb3e84405e98eed'
+          assert g['pins']['port'][1]=='127b50e33f6033e2147921167a117af96d9ba4ea'
+          assert g['lean']=='eb6cafb7290e8bd5f2937522d8d804f58f02bafc'
+          assert g['mathlib']=='56a005855ea17e0b0958f73ec801ae140b0a1679'
+          assert (p/'lean-toolchain').read_text().strip()=='leanprover/lean4:v4.35.0'
+          manifest=json.loads((p/'lake-manifest.json').read_text())
+          assert next(x for x in manifest['packages'] if x['name']=='mathlib')['rev']==g['mathlib']
+          seen=set()
+          external=set()
+          def visit(m):
+              if m in seen: return
+              seen.add(m)
+              for d in g['edges'][m]:
+                  if d in g['edges']: visit(d)
+                  else: external.add(d)
+          roots = ['PrimeNumberTheoremAnd.Wiener','OAI.NumberTheory.DirichletL.Detector.FinalAssemblyUnconditional','RFH123S.FinalFromQRH']
+          for root in roots: visit(root)
+          pathlib.Path('evidence/targets.txt').write_text('\n'.join(roots)+'\n')
+          pathlib.Path('evidence/local-modules.txt').write_text('\n'.join(sorted(seen))+'\n')
+          mathlib=sorted(x for x in external if (x=='Mathlib' or x.startswith('Mathlib.')))
+          assert mathlib, external
+          pathlib.Path('evidence/mathlib-imports.txt').write_text('\n'.join(mathlib)+'\n')
+          assert not any(p.rglob('*.olean'))
+          print(json.dumps({'pins':g['pins'],'lean':g['lean'],'mathlib':g['mathlib'],'local':sorted(seen),'external':sorted(external)},indent=2))
+          PY
+      - name: Install pinned Lean
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Official Mathlib cache only and verify checkout pins
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          lean --version | tee ../evidence/lean-version.log
+          grep -F 'eb6cafb7290e' ../evidence/lean-version.log
+          lake --version | tee ../evidence/lake-version.log
+          df -h . | tee ../evidence/disk-before.log
+          mapfile -t imports < ../evidence/mathlib-imports.txt
+          lake exe cache get "${imports[@]}" 2>&1 | tee ../evidence/mathlib-cache.log
+          cmp lake-manifest.json ../evidence/lake-manifest.json
+          python3 - <<'PY' | tee ../evidence/dependency-pins.log
+          import json, pathlib, subprocess
+          for p in json.loads(pathlib.Path('lake-manifest.json').read_text())['packages']:
+              if p['type']!='git': continue
+              actual=subprocess.check_output(['git','-C','.lake/packages/'+p['name'],'rev-parse','HEAD'],text=True).strip()
+              assert actual==p['rev'], (p['name'],actual,p['rev'])
+              print(p['name'],actual)
+          PY
+          test ! -d .lake/build/lib/lean/OAI
+          test ! -d .lake/build/lib/lean/New
+          test ! -d .lake/build/lib/lean/Lib
+      - name: Restore exact authenticated QRH checkpoint
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p checkpoint
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16040294402/zip" -o checkpoint.zip
+          echo '7a8c33dfba94f67bbe787536f1da2647433308cfb6f1a9a14e03565c470df4a1  checkpoint.zip' | sha256sum -c
+          unzip -q checkpoint.zip -d checkpoint
+          rm checkpoint.zip
+          (cd checkpoint && sha256sum -c checkpoint.sha256)
+          printf '%s\n' '448a3e0c548a2137f647b91074e15197c6103c7c' '47769646488' '1' qrh > evidence/expected-producer.txt
+          cmp evidence/expected-producer.txt checkpoint/checkpoint-producer.txt
+          for f in sources.sha256 graph.json lake-manifest.json lean-toolchain; do cmp "inventory/$f" "checkpoint/$f"; done
+          python3 - <<'PY' | tee evidence/checkpoint-restore.log
+          import pathlib,tarfile,subprocess
+          p=subprocess.Popen(['zstd','-dc','checkpoint/local-build.tar.zst'],stdout=subprocess.PIPE)
+          seen=set()
+          with tarfile.open(fileobj=p.stdout,mode='r|') as t:
+              for m in t:
+                  q=pathlib.PurePosixPath(m.name)
+                  assert not q.is_absolute() and '..' not in q.parts and q.parts[:2]==('.lake','build'),m.name
+                  assert (m.isfile() or m.isdir()) and q not in seen,m.name
+                  seen.add(q)
+                  t.extract(m,'source',filter='data')
+          assert p.wait()==0
+          print('Authenticated checkpoint entries',len(seen))
+          PY
+          rm -rf checkpoint
+          df -h . | tee evidence/disk-after-restore.log
+      - name: Rebuild RFH and certify exact Mathlib statement
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path('.')
+          graph=json.loads((p/'graph.json').read_text())
+          edges=graph['edges']
+          seen=set()
+          order=[]
+          def visit(m):
+              if m in seen: return
+              seen.add(m)
+              for d in edges[m]:
+                  if d.startswith('RFH123S.'): visit(d)
+              order.append(m)
+          visit('RFH123S.FinalFromQRH')
+          assert len(order)==53 and set(order)=={m for m in edges if m.startswith('RFH123S.')}
+          assert order[-1]=='RFH123S.FinalFromQRH'
+          assert 'RFH123S.Baseline' not in order and 'New.Main' not in edges
+          pathlib.Path('../evidence/rfh-order.txt').write_text('\n'.join(order)+'\n')
+          direct=sorted({d for m in order for d in edges[m] if d in edges and not d.startswith('RFH123S.')})
+          pathlib.Path('../evidence/rfh-external-local-targets.txt').write_text('\n'.join(direct)+'\n')
+          PY
+          mapfile -t roots < ../evidence/rfh-external-local-targets.txt
+          for i in "${!roots[@]}"; do roots[$i]="+${roots[$i]}"; done
+          lake build "${roots[@]}" 2>&1 | tee ../evidence/rfh-external-build.log
+          mkdir -p ../evidence/rfh-modules .lake/build/lib/lean/RFH123S
+          lake env bash -c '
+            set -euo pipefail
+            export LEAN_PATH="$PWD/.lake/build/lib/lean:${LEAN_PATH:-}"
+            while IFS= read -r module; do
+              stem="${module//./\/}"
+              mkdir -p "$(dirname ".lake/build/lib/lean/$stem.olean")"
+              echo "=== $module ==="
+              log="../evidence/rfh-modules/$module.log"
+              lean --tstack=400000 -DmaxHeartbeats=4000000 -DmaxSynthPendingDepth=3 -R "$PWD" -o ".lake/build/lib/lean/$stem.olean" "$stem.lean" 2>&1 | tee "$log"
+              if grep -Eq "declaration uses .sorry.|sorryAx" "$log"; then exit 1; fi
+              test -s ".lake/build/lib/lean/$stem.olean"
+            done < ../evidence/rfh-order.txt
+          ' 2>&1 | tee ../evidence/rfh-build.log
+          grep -Fq 'Terminal import exclusion: PASS' ../evidence/rfh-modules/RFH123S.FinalFromQRH.log
+          sha256sum --quiet -c sources.sha256
+          cat > RFHIndependentAudit.lean <<'LEAN'
+          import RFH123S.FinalFromQRH
+          example : _root_.RiemannHypothesis := RFH123S.rh_rfh123s
+          #print axioms OAI.SevenEighths.ProbeFinalAssemblyUnconditional.dirichlet_nonzero
+          #print axioms RFH123S.entireL_ne_zero_qrh_v33
+          #print axioms RFH123S.uniformPrimeError_of_qrh
+          #print axioms RFH123S.polylogPrimeWindows_of_uniformPrimeError
+          #print axioms RFH123S.qrhTail_of_uniformPrimeError
+          #print axioms RFH123S.rh_of_qrh_halfplane
+          #print axioms RFH123S.rh_rfh123s
+          LEAN
+          cp RFHIndependentAudit.lean ../evidence/
+          lake env bash -c 'export LEAN_PATH="$PWD/.lake/build/lib/lean:${LEAN_PATH:-}"; lean --tstack=400000 -DmaxHeartbeats=4000000 -DmaxSynthPendingDepth=3 -R "$PWD" RFHIndependentAudit.lean' 2>&1 | tee ../evidence/rfh-axioms.log
+          python3 - <<'PY' | tee ../evidence/verdict.log
+          import pathlib,re
+          p=pathlib.Path('../evidence')
+          names=re.findall(r'^#print axioms (.+)$',p.joinpath('RFHIndependentAudit.lean').read_text(),re.M)
+          a=re.findall(r"^'(.+)' depends on axioms: \[([^\]]*)\]",p.joinpath('rfh-axioms.log').read_text(),re.M)
+          assert [x[0] for x in a]==names,(a,names)
+          for n,v in a: assert {x.strip() for x in v.split(',') if x.strip()}<={'propext','Classical.choice','Quot.sound'},(n,v)
+          print('INDEPENDENT FINAL KERNEL AUDIT PASS',len(a),'declarations; exact Mathlib RiemannHypothesis')
+          PY
+          df -h . | tee ../evidence/disk-after.log
+      - name: Export exact RH and its transitive dependencies
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ../exports .lake/build/lib/lean
+          cat > RH4Challenge.lean <<'LEAN'
+          import Mathlib.NumberTheory.LSeries.RiemannZeta
+          theorem rh4_exact_mathlib : _root_.RiemannHypothesis := by sorry
+          LEAN
+          cat > RH4Solution.lean <<'LEAN'
+          import RFH123S.FinalFromQRH
+          theorem rh4_exact_mathlib : _root_.RiemannHypothesis := RFH123S.rh_rfh123s
+          #print axioms rh4_exact_mathlib
+          LEAN
+          cp RH4{Challenge,Solution}.lean ../evidence/
+          lake env bash -c '
+            set -euo pipefail
+            export LEAN_PATH="$PWD/.lake/build/lib/lean:$LEAN_PATH"
+            export LEAN_ABORT_ON_PANIC=1
+            lean -R "$PWD" -o .lake/build/lib/lean/RH4Challenge.olean RH4Challenge.lean 2>&1 | tee ../evidence/challenge.log
+            lean -R "$PWD" -o .lake/build/lib/lean/RH4Solution.olean RH4Solution.lean 2>&1 | tee ../evidence/solution.log
+            roots="Quot Quot.mk Quot.lift Quot.ind rh4_exact_mathlib propext Classical.choice Quot.sound Nat.add Nat.sub Nat.mul Nat.pow Nat.gcd Nat.div Nat.mod Nat.beq Nat.ble Nat.land Nat.lor Nat.xor Nat.shiftLeft Nat.shiftRight String.ofList Char.ofNat List eagerReduce Nat String String.mk Char optParam autoParam semiOutParam outParam"
+            printf "%s\n" "$roots" > ../evidence/export-roots.txt
+            leanexport RH4Challenge -- $roots > ../exports/challenge.ndjson
+            leanexport RH4Solution -- $roots > ../exports/solution.ndjson
+          '
+          python3 - <<'PY'
+          import pathlib,re
+          s=pathlib.Path('../evidence/solution.log').read_text()
+          m=re.search(r"^'rh4_exact_mathlib' depends on axioms: \[([^\]]*)\]",s,re.M)
+          assert m and set(x.strip() for x in m[1].split(','))=={'propext','Classical.choice','Quot.sound'},s
+          assert 'sorryAx' not in s and 'declaration uses' not in s
+          PY
+          cd ../exports
+          wc -lc *.ndjson | tee ../evidence/export-counts.log
+          sha256sum *.ndjson > SHA256SUMS
+          cp SHA256SUMS ../evidence/export.sha256
+          zstd -T2 -3 --rm challenge.ndjson solution.ndjson
+          sha256sum *.zst > COMPRESSED-SHA256SUMS
+          cp COMPRESSED-SHA256SUMS ../evidence/export-compressed.sha256
+      - name: Split authenticated proof export into portable pieces
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p fragments
+          python3 - <<'PY'
+          import hashlib,json,pathlib,os
+          p=pathlib.Path('exports')
+          out=pathlib.Path('fragments')
+          def sha(f):
+              with f.open('rb') as r: return hashlib.file_digest(r,'sha256').hexdigest()
+          manifest={'candidate':'ef0fd8c1632206856f8fa4efefb3e84405e98eed','run':os.environ['GITHUB_RUN_ID'],'attempt':os.environ['GITHUB_RUN_ATTEMPT'],'files':[]}
+          for stem,maxparts in [('challenge',4),('solution',20)]:
+              f=p/(stem+'.ndjson.zst')
+              assert f.stat().st_size>0
+              rec={'filename':f.name,'bytes':f.stat().st_size,'sha256':sha(f),'parts':[]}
+              with f.open('rb') as src:
+                  i=0
+                  while True:
+                      data=src.read(128*1024*1024)
+                      if not data: break
+                      assert i<maxparts, 'part limit exceeded'
+                      part=out/f'{stem}-{i:02d}.part'
+                      part.write_bytes(data)
+                      rec['parts'].append({'name':part.name,'bytes':len(data),'sha256':hashlib.sha256(data).hexdigest()})
+                      i+=1
+              assert sum(x['bytes'] for x in rec['parts'])==rec['bytes']
+              manifest['files'].append(rec)
+          (out/'proof-parts.json').write_text(json.dumps(manifest,indent=2)+'\n')
+          for f in ('SHA256SUMS','COMPRESSED-SHA256SUMS'):
+              (out/f).write_bytes((p/f).read_bytes())
+          print(json.dumps(manifest,indent=2))
+          PY
+      - name: Persist export manifests and evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-export-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            evidence/
+            fragments/proof-parts.json
+            fragments/SHA256SUMS
+            fragments/COMPRESSED-SHA256SUMS
+          retention-days: 90
+          if-no-files-found: error
+      - name: Persist challenge 00
+        if: ${{ always() && hashFiles('fragments/challenge-00.part') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-proof-challenge-00-${{ github.run_id }}-${{ github.run_attempt }}
+          path: fragments/challenge-00.part
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist challenge 01
+        if: ${{ always() && hashFiles('fragments/challenge-01.part') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-proof-challenge-01-${{ github.run_id }}-${{ github.run_attempt }}
+          path: fragments/challenge-01.part
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist challenge 02
+        if: ${{ always() && hashFiles('fragments/challenge-02.part') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-proof-challenge-02-${{ github.run_id }}-${{ github.run_attempt }}
+          path: fragments/challenge-02.part
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist challenge 03
+        if: ${{ always() && hashFiles('fragments/challenge-03.part') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-proof-challenge-03-${{ github.run_id }}-${{ github.run_attempt }}
+          path: fragments/challenge-03.part
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist solution 00
+        if: ${{ always() && hashFiles('fragments/solution-00.part') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-proof-solution-00-${{ github.run_id }}-${{ github.run_attempt }}
+          path: fragments/solution-00.part
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist solution 01
+        if: ${{ always() && hashFiles('fragments/solution-01.part') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-proof-solution-01-${{ github.run_id }}-${{ github.run_attempt }}
+          path: fragments/solution-01.part
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist solution 02
+        if: ${{ always() && hashFiles('fragments/solution-02.part') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-proof-solution-02-${{ github.run_id }}-${{ github.run_attempt }}
+          path: fragments/solution-02.part
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist solution 03
+        if: ${{ always() && hashFiles('fragments/solution-03.part') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-proof-solution-03-${{ github.run_id }}-${{ github.run_attempt }}
+          path: fragments/solution-03.part
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist solution 04
+        if: ${{ always() && hashFiles('fragments/solution-04.part') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-proof-solution-04-${{ github.run_id }}-${{ github.run_attempt }}
+          path: fragments/solution-04.part
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist solution 05
+        if: ${{ always() && hashFiles('fragments/solution-05.part') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-proof-solution-05-${{ github.run_id }}-${{ github.run_attempt }}
+          path: fragments/solution-05.part
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist solution 06
+        if: ${{ always() && hashFiles('fragments/solution-06.part') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-proof-solution-06-${{ github.run_id }}-${{ github.run_attempt }}
+          path: fragments/solution-06.part
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist solution 07
+        if: ${{ always() && hashFiles('fragments/solution-07.part') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-proof-solution-07-${{ github.run_id }}-${{ github.run_attempt }}
+          path: fragments/solution-07.part
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist solution 08
+        if: ${{ always() && hashFiles('fragments/solution-08.part') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-proof-solution-08-${{ github.run_id }}-${{ github.run_attempt }}
+          path: fragments/solution-08.part
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist solution 09
+        if: ${{ always() && hashFiles('fragments/solution-09.part') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-proof-solution-09-${{ github.run_id }}-${{ github.run_attempt }}
+          path: fragments/solution-09.part
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist solution 10
+        if: ${{ always() && hashFiles('fragments/solution-10.part') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-proof-solution-10-${{ github.run_id }}-${{ github.run_attempt }}
+          path: fragments/solution-10.part
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist solution 11
+        if: ${{ always() && hashFiles('fragments/solution-11.part') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-proof-solution-11-${{ github.run_id }}-${{ github.run_attempt }}
+          path: fragments/solution-11.part
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist solution 12
+        if: ${{ always() && hashFiles('fragments/solution-12.part') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-proof-solution-12-${{ github.run_id }}-${{ github.run_attempt }}
+          path: fragments/solution-12.part
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist solution 13
+        if: ${{ always() && hashFiles('fragments/solution-13.part') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-proof-solution-13-${{ github.run_id }}-${{ github.run_attempt }}
+          path: fragments/solution-13.part
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist solution 14
+        if: ${{ always() && hashFiles('fragments/solution-14.part') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-proof-solution-14-${{ github.run_id }}-${{ github.run_attempt }}
+          path: fragments/solution-14.part
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist solution 15
+        if: ${{ always() && hashFiles('fragments/solution-15.part') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-proof-solution-15-${{ github.run_id }}-${{ github.run_attempt }}
+          path: fragments/solution-15.part
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist solution 16
+        if: ${{ always() && hashFiles('fragments/solution-16.part') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-proof-solution-16-${{ github.run_id }}-${{ github.run_attempt }}
+          path: fragments/solution-16.part
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist solution 17
+        if: ${{ always() && hashFiles('fragments/solution-17.part') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-proof-solution-17-${{ github.run_id }}-${{ github.run_attempt }}
+          path: fragments/solution-17.part
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist solution 18
+        if: ${{ always() && hashFiles('fragments/solution-18.part') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-proof-solution-18-${{ github.run_id }}-${{ github.run_attempt }}
+          path: fragments/solution-18.part
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist solution 19
+        if: ${{ always() && hashFiles('fragments/solution-19.part') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-proof-solution-19-${{ github.run_id }}-${{ github.run_attempt }}
+          path: fragments/solution-19.part
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+  preserve_checkpoint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Verify and split the previously independently built QRH checkpoint
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p chunks
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16040294402/zip" -o checkpoint.zip
+          echo '7a8c33dfba94f67bbe787536f1da2647433308cfb6f1a9a14e03565c470df4a1  checkpoint.zip' | sha256sum -c
+          test "$(stat -c%s checkpoint.zip)" = 2061658214
+          split -b 128M -d -a 2 checkpoint.zip chunks/checkpoint-
+          (cd chunks && sha256sum checkpoint-* > SHA256SUMS)
+          python3 - <<'PY'
+          import json,pathlib,hashlib,os
+          p=pathlib.Path('chunks')
+          parts=[]
+          for f in sorted(p.glob('checkpoint-*')):
+              with f.open('rb') as r: h=hashlib.file_digest(r,'sha256').hexdigest()
+              parts.append({'name':f.name,'bytes':f.stat().st_size,'sha256':h})
+          assert len(parts)==16 and sum(x['bytes'] for x in parts)==2061658214
+          (p/'checkpoint-parts.json').write_text(json.dumps({'artifact_id':16040294402,'filename':'checkpoint.zip','bytes':2061658214,'sha256':'7a8c33dfba94f67bbe787536f1da2647433308cfb6f1a9a14e03565c470df4a1','run':os.environ['GITHUB_RUN_ID'],'parts':parts},indent=2)+'\n')
+          PY
+      - name: Persist checkpoint manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-checkpoint-manifest-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            chunks/checkpoint-parts.json
+            chunks/SHA256SUMS
+          retention-days: 90
+          if-no-files-found: error
+      - name: Persist checkpoint 00
+        if: ${{ always() && hashFiles('chunks/checkpoint-00') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-checkpoint-00-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/checkpoint-00
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist checkpoint 01
+        if: ${{ always() && hashFiles('chunks/checkpoint-01') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-checkpoint-01-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/checkpoint-01
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist checkpoint 02
+        if: ${{ always() && hashFiles('chunks/checkpoint-02') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-checkpoint-02-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/checkpoint-02
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist checkpoint 03
+        if: ${{ always() && hashFiles('chunks/checkpoint-03') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-checkpoint-03-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/checkpoint-03
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist checkpoint 04
+        if: ${{ always() && hashFiles('chunks/checkpoint-04') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-checkpoint-04-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/checkpoint-04
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist checkpoint 05
+        if: ${{ always() && hashFiles('chunks/checkpoint-05') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-checkpoint-05-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/checkpoint-05
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist checkpoint 06
+        if: ${{ always() && hashFiles('chunks/checkpoint-06') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-checkpoint-06-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/checkpoint-06
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist checkpoint 07
+        if: ${{ always() && hashFiles('chunks/checkpoint-07') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-checkpoint-07-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/checkpoint-07
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist checkpoint 08
+        if: ${{ always() && hashFiles('chunks/checkpoint-08') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-checkpoint-08-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/checkpoint-08
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist checkpoint 09
+        if: ${{ always() && hashFiles('chunks/checkpoint-09') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-checkpoint-09-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/checkpoint-09
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist checkpoint 10
+        if: ${{ always() && hashFiles('chunks/checkpoint-10') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-checkpoint-10-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/checkpoint-10
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist checkpoint 11
+        if: ${{ always() && hashFiles('chunks/checkpoint-11') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-checkpoint-11-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/checkpoint-11
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist checkpoint 12
+        if: ${{ always() && hashFiles('chunks/checkpoint-12') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-checkpoint-12-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/checkpoint-12
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist checkpoint 13
+        if: ${{ always() && hashFiles('chunks/checkpoint-13') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-checkpoint-13-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/checkpoint-13
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist checkpoint 14
+        if: ${{ always() && hashFiles('chunks/checkpoint-14') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-checkpoint-14-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/checkpoint-14
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+      - name: Persist checkpoint 15
+        if: ${{ always() && hashFiles('chunks/checkpoint-15') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-checkpoint-15-${{ github.run_id }}-${{ github.run_attempt }}
+          path: chunks/checkpoint-15
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
