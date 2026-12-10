@@ -1,0 +1,156 @@
+name: RFH recovered export isolated kernel replay
+on:
+  push:
+    branches: [audit/rfh-reproducibility-20261210]
+    paths: ['.github/workflows/rfh-recovered-kernel-replay.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  check:
+    if: github.ref == 'refs/heads/audit/rfh-reproducibility-20261210'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        checker: [con-ron, con-leche, nanoda]
+    steps:
+      - name: Recover authenticated fragments from successful run 48497808492
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p exports evidence fragments downloads
+          cat > evidence/artifacts.tsv <<'EOF'
+          16380632946 134217874 7ee0b806e9ba693ae8c96d0f871a7e06cc6a8b8b8b2e110897ffa1688021f6a4 rfh-proof-solution-03-48497808492-1
+          16380587965 134217874 7d4e34674d406bf09c28e7d7f066d6059b65e4161e0d575511ec24b91ed0fc9c rfh-proof-solution-04-48497808492-1
+          16380437125 134217874 b2661d271e673adc156a4cba88d38932b2d89d4b5a5bc6d8c76e5fe7ee7f6fe8 rfh-proof-solution-06-48497808492-1
+          16380431984 134217874 ba74968009f9dc8d3ec133b2be30abd9ea0cf022ff415062eb1aabd9d60ac82f rfh-proof-solution-00-48497808492-1
+          16380417141 35365917 9f1ff694fa9d30d9958c7e331aa4fcb6515ec6971afac19f2aee35e898ad7b0b rfh-proof-solution-07-48497808492-1
+          16380203035 134217874 56cfa3f865e29f64526fb473722894648451ce7aaf9b73ba5b5837b18e9d1bbd rfh-proof-solution-01-48497808492-1
+          16380192128 134217874 f3f567b7888bac6f57aa472546da0e77fc44bd33077cc7d12153a056a260c18f rfh-proof-solution-02-48497808492-1
+          16379818031 2407622 000c6fcfd5ff7506ff16f64af979998c318d85f7878031e194ba65e4198090ba rfh-export-evidence-48497808492-1
+          16379793145 59631542 27d93853f627081f591791fd20aa4d60a3d7fc18d766a39b5e4df56ccfe4c7fa rfh-proof-challenge-00-48497808492-1
+          16379767292 134217874 eb47243c7146434bea9fac80ff81e38c240df634bcbeff2b8e39d70cfdbbb846 rfh-proof-solution-05-48497808492-1
+          EOF
+          while read -r id size digest name; do
+            f="downloads/$id.zip"
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$f"
+            test "$(stat -c%s "$f")" = "$size"
+            echo "$digest  $f" | sha256sum -c
+          done < evidence/artifacts.tsv
+          python3 - <<'PY' | tee evidence/recovery.log
+          import pathlib,json,hashlib,zipfile,shutil,re
+          p=pathlib.Path('.')
+          def sha(f):
+              with f.open('rb') as r: return hashlib.file_digest(r,'sha256').hexdigest()
+          for line in (p/'evidence/artifacts.tsv').read_text().splitlines():
+              id,_,_,name=line.split()
+              with zipfile.ZipFile(p/'downloads'/f'{id}.zip') as z:
+                  if name.startswith('rfh-export-evidence-'):
+                      for f in ('proof-parts.json','SHA256SUMS','COMPRESSED-SHA256SUMS'):
+                          (p/'fragments'/f).write_bytes(z.read('fragments/'+f))
+                  else:
+                      m=re.fullmatch(r'rfh-proof-(challenge|solution)-(\d\d)-48497808492-1',name)
+                      assert m,name
+                      f=m[1]+'-'+m[2]+'.part'
+                      assert z.namelist()==[f]
+                      z.extract(f,p/'fragments')
+          m=json.loads((p/'fragments/proof-parts.json').read_text())
+          assert m['candidate']=='ef0fd8c1632206856f8fa4efefb3e84405e98eed' and m['run']=='48497808492' and m['attempt']=='1'
+          assert [f['filename'] for f in m['files']]==['challenge.ndjson.zst','solution.ndjson.zst']
+          assert [len(f['parts']) for f in m['files']]==[1,8]
+          for f in m['files']:
+              dest=p/'exports'/f['filename']
+              with dest.open('wb') as out:
+                  for part in f['parts']:
+                      assert re.fullmatch(r'(challenge|solution)-\d\d.part',part['name'])
+                      src=p/'fragments'/part['name']
+                      assert src.stat().st_size==part['bytes'] and sha(src)==part['sha256']
+                      with src.open('rb') as i: shutil.copyfileobj(i,out)
+              assert dest.stat().st_size==f['bytes'] and sha(dest)==f['sha256']
+              print('REASSEMBLED',dest,sha(dest))
+          PY
+          cp fragments/{proof-parts.json,SHA256SUMS,COMPRESSED-SHA256SUMS} evidence/
+          cp fragments/COMPRESSED-SHA256SUMS exports/
+          (cd exports && sha256sum -c COMPRESSED-SHA256SUMS && zstd -d --rm challenge.ndjson.zst solution.ndjson.zst)
+          printf '%s\n' '769121672eca272e8e5626e105acc16a4a1a2c5a3c1aea25f5902c5861a61945  challenge.ndjson' 'aa26d3ba1f2eea069e54ee9c5e65b6fda5aaeda07639acfb8bad784fd4234a95  solution.ndjson' > exports/SHA256SUMS
+          cmp exports/SHA256SUMS fragments/SHA256SUMS
+          (cd exports && sha256sum -c SHA256SUMS) | tee evidence/old-export-identity.log
+          rm -rf downloads fragments
+      - name: Install original toolchain and prepare clean checker container
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          export PATH="$HOME/.elan/bin:$PATH"
+          elan toolchain install leanprover/lean4:v4.35.0
+          lean +leanprover/lean4:v4.35.0 --version | tee evidence/lean-version.log
+          grep -F 'eb6cafb7290e8bd5f2937522d8d804f58f02bafc' evidence/lean-version.log
+          leanroot="$(lean +leanprover/lean4:v4.35.0 --print-prefix)"
+          printf 'LEANROOT=%s\n' "$leanroot" >> "$GITHUB_ENV"
+          base='ubuntu@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391'
+          docker pull "$base"
+          printf '%s\n' "$base" | tee evidence/container-base.txt
+          mkdir -p checker-image
+          printf 'FROM %s\nRUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates time && rm -rf /var/lib/apt/lists/*\n' "$base" > checker-image/Dockerfile
+          docker build -t rh4-checker:local checker-image
+          docker image inspect rh4-checker:local --format '{{.Id}}' | tee evidence/container-image.txt
+          sha256sum "$leanroot"/bin/{lake,leanchecker,con-ron,con-leche,nanoda_bin} > evidence/checker-binaries.sha256
+          (cd "$leanroot/bin" && sha256sum -c <<'EOF'
+          8ba83c98f76562d03b8dbc33f1057151ba6cbb121679dde76b2260ccc90495e1  lake
+          12c38901cdbfab178f1bf6145dd30012e9a3b2c11ca695292a5884fa3cbaddb6  leanchecker
+          60f4ca9fb9436c323789fa49aae33af6dcd1b9b54b43a66b461779ce79fd8eec  con-ron
+          23a32522ea2c79f4ec8b48916272b37a423bda171e57cd83cfcf142eec50e621  con-leche
+          cbf13950fc4a48f635a0beceeb5ed32dd82568b870cfd081b6391c1f2cf02ba5  nanoda_bin
+          EOF
+          ) | tee evidence/old-binary-identity.log
+      - name: Run trusted comparator over read-only data in networkless container
+        shell: bash
+        env:
+          CHECKER: ${{ matrix.checker }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,os,pathlib
+          k=os.environ['CHECKER']
+          cmd=['/opt/lean/bin/nanoda_bin'] if k=='nanoda' else ['/opt/lean/bin/'+k]
+          pathlib.Path('exports/comparator.json').write_text(json.dumps({
+            'challenge_module':'RH4Challenge','solution_module':'RH4Solution',
+            'theorem_names':['rh4_exact_mathlib'],
+            'permitted_axioms':['propext','Classical.choice','Quot.sound'],
+            'external_kernels':{k:cmd}},indent=2))
+          PY
+          cp exports/comparator.json evidence/
+          chmod -R a+rX exports
+          opts=(--rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges
+            --user 65534:65534 --tmpfs /tmp:rw,nosuid,nodev,size=256m --workdir /tmp
+            --mount "type=bind,src=$LEANROOT,dst=/opt/lean,readonly"
+            --mount "type=bind,src=$PWD/exports,dst=/proof,readonly"
+            --env PATH=/opt/lean/bin:/usr/bin:/bin --env HOME=/tmp
+            --env LEAN_ABORT_ON_PANIC=1)
+          docker run "${opts[@]}" rh4-checker:local /bin/sh -ec 'id; test ! -w /proof; test ! -w /opt/lean; test ! -e /var/run/docker.sock; /opt/lean/bin/lean --version; /opt/lean/bin/lake --version; command -v git' | tee evidence/isolation-preflight.log
+          free -h | tee evidence/memory.log
+          df -h . | tee evidence/disk.log
+          # Outer container replaces bwrap, which the hosted runner cannot initialize.
+          # Comparator still checks equality, permitted axioms and both kernels.
+          /usr/bin/time -v docker run "${opts[@]}" rh4-checker:local /opt/lean/bin/lake comparator \
+            --inadvisably-no-sandbox --config /proof/comparator.json \
+            --challenge-from-export /proof/challenge.ndjson --solution-from-export /proof/solution.ndjson \
+            2>&1 | tee evidence/comparator.log
+          grep -F "$CHECKER kernel accepts the solution" evidence/comparator.log
+          grep -F 'Lean default kernel accepts the solution' evidence/comparator.log
+          grep -F 'Your solution is okay!' evidence/comparator.log
+          printf 'INDEPENDENT KERNEL PASS %s (outer container isolation)\n' "$CHECKER" | tee evidence/verdict.log
+      - name: Persist checker evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfh-recovered-kernel-${{ matrix.checker }}-${{ github.run_id }}
+          path: evidence/
+          retention-days: 90
+          if-no-files-found: error
