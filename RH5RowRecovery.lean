@@ -62,7 +62,7 @@ theorem row_unique {R : Type*} [CommRing R] (a v z x y : R)
 theorem fermat_pow_neg_one (j : ℕ) :
     (2 : ZMod (2 ^ (j + 1) + 1)) ^ (j + 1) = -1 := by
   have h : (2 : ZMod (2 ^ (j + 1) + 1)) ^ (j + 1) + 1 = 0 := by
-    simpa only [Nat.cast_add, Nat.cast_pow, Nat.cast_ofNat] using
+    simpa only [Nat.cast_add, Nat.cast_pow, Nat.cast_ofNat, Nat.cast_one] using
       (ZMod.natCast_self (2 ^ (j + 1) + 1))
   calc
     (2 : ZMod (2 ^ (j + 1) + 1)) ^ (j + 1) =
