@@ -1,0 +1,46 @@
+name: RH5 local row recovery kernel
+on:
+  push:
+    branches:
+      - rh5/row-recovery-20261213
+    paths:
+      - RH5RowRecovery.lean
+      - .github/workflows/rh5-row-recovery.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: bridge
+      - uses: actions/checkout@v4
+        with:
+          repository: leanprover-community/mathlib4
+          ref: 0df444a360eaa60ab8c11dca51a86af692955474
+          path: mathlib
+      - name: Install pinned Lean
+        run: |
+          set -eux
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Fetch pinned dependency cache
+        working-directory: mathlib
+        run: |
+          set -eux
+          lean --version
+          test "$(git rev-parse HEAD)" = 0df444a360eaa60ab8c11dca51a86af692955474
+          lake exe cache get Mathlib.Data.ZMod.Basic Mathlib.Tactic.Ring Mathlib.Tactic.NormNum
+      - name: Verify the exact RH5 module and axiom audit
+        working-directory: mathlib
+        run: |
+          set -euo pipefail
+          cp ../bridge/RH5RowRecovery.lean .
+          sha256sum RH5RowRecovery.lean
+          if grep -En '\b(sorry|admit|axiom)\b' RH5RowRecovery.lean; then exit 1; fi
+          lake env lean --threads=1 RH5RowRecovery.lean 2>&1 | tee rh5-lean.log
+          if grep -q 'sorryAx' rh5-lean.log; then exit 1; fi
+
